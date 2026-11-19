@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from news_feed.brief import Briefer, build_inputs, slot_due, unverified_numbers
@@ -250,3 +250,15 @@ def test_classifier_reserve_keeps_room_for_briefs(tmp_path):
     col.classifier.reserve = 0.24
     _, _, stop = col.classifier.classify(items(3))
     assert stop and "reserve" in stop and fake.calls == 0
+
+
+def test_six_hourly_window_marks_news_after_the_previous_brief():
+    """2026-11-20: briefs every 6 hours over an 8-hour window; what came after the previous brief is marked new."""
+    from news_feed.brief import WINDOW_HOURS
+    from news_feed.collector import Collector
+    now = datetime(2026, 11, 20, 5, 20, tzinfo=timezone.utc)                  # 14:20 KST
+    ev = lambda h, t: {"title": t, "published_at": (now - timedelta(hours=h)).isoformat(), "classified": True, "importance": 3}
+    payload, _ = build_inputs([ev(1, "after"), ev(7, "before"), ev(9, "too old")], {}, [], now, now - timedelta(hours=6))
+    assert WINDOW_HOURS == 8 and [n["title"] for n in payload["news"]] == ["after", "before"]
+    assert [n.get("new") for n in payload["news"]] == [True, None] and payload["previous_brief_kst"] == "2026-11-20 08:20"
+    assert build_inputs([ev(1, "after")], {}, [], now)[0]["news"][0].get("new") is None   # no previous brief: nothing marked

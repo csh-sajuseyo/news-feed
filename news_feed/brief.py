@@ -1,4 +1,4 @@
-"""World-economy briefing, twice a day (default 08:20 and 21:50 KST), with claude-sonnet-5-5.
+"""World-economy briefing, every 6 hours (default 02:20, 08:20, 14:20 and 20:20 KST), with claude-sonnet-5-5.
 
 Input  : last 12h of collected news (+ AI labels), latest market indicators, the next 7 days of the calendar.
 Output : situation (3 lines) / risks / next 7 days / effect on BTC & XLM / confidence — structured JSON,
@@ -25,14 +25,14 @@ log = logging.getLogger("news_feed.brief")
 
 BRIEF_MODEL = "claude-sonnet-5-5"
 MAX_TOKENS = 8000
-WINDOW_HOURS = 12
+WINDOW_HOURS = 8   # briefs every 6 hours (2026-11-20): the 6 hours since the last one + 2 hours of overlap
 MAX_NEWS = 90
 COINS = ("BTC", "XLM")
 # a briefing costs ~$0.03-0.06; keep room for the remaining slots of the day
 RESERVE_PER_BRIEF = 0.12
 
 SYSTEM = """You write a short world-economy briefing in Korean for a retail crypto trader (BTC, XLM holder).
-You receive JSON with: news (last 12 hours, ref N*), markets (ref M:*: BTC and XLM live price with 24h change
+You receive JSON with: news (last 8 hours, ref N*; items with "new": true came after the previous briefing), markets (ref M:*: BTC and XLM live price with 24h change
 from Binance, plus official daily economic series; each has its real name and the date it refers to),
 calendar (scheduled releases and meetings in the next 7 days, ref C*) and calendar_later (the next ones after
 that, ref L*).
@@ -43,7 +43,8 @@ Rules:
 - Every item carries refs: the ids of the inputs it is based on. No statement without refs.
 - Plain, short Korean sentences a non-expert understands. No jargon without a short explanation. No hype.
 - situation: exactly 3 lines, each <= 70 Korean characters: (1) rates/inflation/dollar, (2) stocks/risk appetite/geopolitics,
-  (3) crypto market. If the news for a line is thin, say so briefly.
+  (3) crypto market. Each line starts with what is new since the previous briefing (news with "new": true) and only then
+  older context; if a line has nothing new, start it with "새 소식 없음 —". If the news for a line is thin, say so briefly.
 - risks: 2-4 concrete risk factors visible in the material.
 - Name market values exactly as their `name` says, with their date (e.g. "나스닥 종합지수(11/14 종가)").
   Never call them futures or DXY. Daily series are one or more days old: do not describe them as today's move.
@@ -98,9 +99,9 @@ def _when(row: dict) -> datetime | None:
         return None
 
 
-def build_inputs(events: list[dict], markets: dict[str, Any], calendar: list[dict], now: datetime
-                 ) -> tuple[dict, dict[str, dict]]:
-    """Returns (model input JSON, ref -> {title, url, source})."""
+def build_inputs(events: list[dict], markets: dict[str, Any], calendar: list[dict], now: datetime,
+                 last_brief_at: datetime | None = None) -> tuple[dict, dict[str, dict]]:
+    """Returns (model input JSON, ref -> {title, url, source}). News after last_brief_at (the previous briefing) is marked new."""
     since = now - timedelta(hours=WINDOW_HOURS)
     recent = [r for r in events if (_when(r) or now) >= since]
     labelled = [r for r in recent if r.get("classified") and (r.get("importance") or 0) >= 2]
@@ -122,6 +123,7 @@ def build_inputs(events: list[dict], markets: dict[str, Any], calendar: list[dic
             "title": r.get("title"), "summary": (r.get("summary") or "")[:200] or None,
             "ai_summary": r.get("summary_ko"), "event_type": r.get("event_type"),
             "importance": r.get("importance"), "coins": r.get("coins") or None,
+            "new": True if last_brief_at is not None and w is not None and w > last_brief_at else None,
         }.items() if v not in (None, "", [])})
     mk = []
     for key, m in (markets or {}).items():
@@ -140,6 +142,7 @@ def build_inputs(events: list[dict], markets: dict[str, Any], calendar: list[dic
             dest.append({"ref": ref, "date_kst": c["date_kst"], "time_kst": c["time_kst"], "name": c["name_ko"],
                          "importance": c["importance"], "source": c["source"]})
     return {"now_kst": now.astimezone(KST).strftime("%Y-%m-%d %H:%M"), "window_hours": WINDOW_HOURS,
+            "previous_brief_kst": last_brief_at.astimezone(KST).strftime("%Y-%m-%d %H:%M") if last_brief_at else None,
             "news": news, "markets": mk, "calendar": cal, "calendar_later": lat}, refs
 
 
@@ -197,7 +200,12 @@ class Briefer:
     def make(self, events: list[dict], markets: dict, calendar: list[dict], slot: str,
              now: datetime | None = None) -> dict:
         now = now or datetime.now(timezone.utc)
-        payload, refs = build_inputs(events, markets, calendar, now)
+        prev = self.latest()
+        try:
+            last_at = datetime.fromisoformat(prev["created_at"]) if prev and prev.get("created_at") else None
+        except ValueError:
+            last_at = None
+        payload, refs = build_inputs(events, markets, calendar, now, last_at)
         text = json.dumps(payload, ensure_ascii=False)
         est_in = 1200 + len(text) // 2  # Korean-heavy JSON: ~2 chars per token is a safe over-estimate
         shared = getattr(self.budget, "shared", None)
