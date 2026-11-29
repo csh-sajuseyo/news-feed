@@ -46,10 +46,15 @@ RSS_FEEDS: tuple[Feed, ...] = (
     # US official statistics releases
     Feed("BLS", "https://www.bls.gov/feed/bls_latest.rss", "macro", 1.00),
     Feed("BEA", "https://apps.bea.gov/rss/rss.xml", "macro", 1.00),
-    # economic news (1 Korean + 2 English)
-    Feed("Yonhap", "https://www.yna.co.kr/rss/economy.xml", "macro", 0.90, "ko"),
-    Feed("CNBC", "https://www.cnbc.com/id/20910258/device/rss/rss.html", "macro", 0.85),
-    Feed("BBC", "https://feeds.bbci.co.uk/news/business/rss.xml", "macro", 0.88),
+    # Korean government (official press releases)
+    Feed("MOEF", "https://www.moef.go.kr/com/detailRssTagService.do?bbsId=MOSFBBS_000000000028", "macro", 1.00, "ko"),
+    # economic news: only outlets whose robots.txt does not shut out AI crawlers (2026-11-29 check, docs/SOURCES.md).
+    # Yonhap, CNBC and BBC were dropped that day: their robots.txt blocks GPTBot / ClaudeBot / anthropic-ai.
+    Feed("Hankyung", "https://www.hankyung.com/feed/economy", "macro", 0.85, "ko"),
+    Feed("Hankyung World", "https://www.hankyung.com/feed/international", "macro", 0.85, "ko"),
+    Feed("Newsis", "https://newsis.com/RSS/economy.xml", "macro", 0.80, "ko"),
+    Feed("Newsis World", "https://newsis.com/RSS/international.xml", "macro", 0.80, "ko"),
+    Feed("Edaily", "http://rss.edaily.co.kr/economy_news.xml", "macro", 0.80, "ko"),
 )
 
 UPBIT_URL = "https://api-manager.upbit.com/api/v1/announcements"

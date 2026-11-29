@@ -44,7 +44,8 @@ Rules:
 - Plain, short Korean sentences a non-expert understands. No jargon without a short explanation. No hype.
 - situation: exactly 3 lines, each <= 70 Korean characters: (1) rates/inflation/dollar, (2) stocks/risk appetite/geopolitics,
   (3) crypto market. Each line starts with what is new since the previous briefing (news with "new": true) and only then
-  older context; if a line has nothing new, start it with "새 소식 없음 —". If the news for a line is thin, say so briefly.
+  older context; if a line has nothing new, lead with the most recent item for that line and its age from that item's age_h
+  (e.g. "3시간 전 —"). Never write "새 소식 없음" or leave a line empty: the reader wants the latest news, not its absence.
 - risks: 2-4 concrete risk factors visible in the material.
 - Name market values exactly as their `name` says, with their date (e.g. "나스닥 종합지수(11/14 종가)").
   Never call them futures or DXY. Daily series are one or more days old: do not describe them as today's move.
@@ -120,6 +121,7 @@ def build_inputs(events: list[dict], markets: dict[str, Any], calendar: list[dic
         news.append({k: v for k, v in {
             "ref": ref, "source": r.get("source"), "group": r.get("group"),
             "time_kst": w.astimezone(KST).strftime("%m-%d %H:%M") if w else None,
+            "age_h": max(0, int((now - w).total_seconds() // 3600)) if w else None,   # "n시간 전" without a made-up number
             "title": r.get("title"), "summary": (r.get("summary") or "")[:200] or None,
             "ai_summary": r.get("summary_ko"), "event_type": r.get("event_type"),
             "importance": r.get("importance"), "coins": r.get("coins") or None,

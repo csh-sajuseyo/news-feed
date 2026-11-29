@@ -16,9 +16,16 @@ independently; one failing never stops the others (`run.py --check-sources` show
 | **BOK** | `bok.or.kr/portal/bbs/B0000338/news.rss?menuNo=200761` | 한국은행 보도자료 RSS (official) |
 | **BLS** | `bls.gov/feed/bls_latest.rss` | official release RSS (CPI, jobs, PPI…); public domain. BLS asks scripts to identify themselves: with `NEWS_FEED_CONTACT` in `.env`, requests to bls.gov carry it in `User-Agent` and `From` (no other site gets it) |
 | **BEA** | `apps.bea.gov/rss/rss.xml` | official release RSS (GDP, PCE); public domain |
-| **Yonhap 경제** | `yna.co.kr/rss/economy.xml` | 국문. 연합뉴스가 공개 RSS로 제공; headline + link only, personal use, always link back |
-| **CNBC Economy** | `cnbc.com/id/20910258/device/rss/rss.html` | public RSS; headline + link, personal non-commercial use |
-| **BBC Business** | `feeds.bbci.co.uk/news/business/rss.xml` | public RSS; BBC allows RSS use with link back |
+| **MOEF** | `moef.go.kr/com/detailRssTagService.do?bbsId=MOSFBBS_000000000028` | 기획재정부 보도자료 RSS (official) |
+| **Hankyung / Hankyung World** | `hankyung.com/feed/economy`, `/feed/international` | 한국경제 공개 RSS (경제 · 국제); robots.txt does not shut out AI crawlers |
+| **Newsis / Newsis World** | `newsis.com/RSS/economy.xml`, `/RSS/international.xml` | 뉴시스 공개 RSS (경제 · 국제); same check |
+| **Edaily** | `rss.edaily.co.kr/economy_news.xml` | 이데일리 공개 RSS (경제); no robots.txt |
+
+**AI-crawler rule (2026-11-29, user):** an outlet whose robots.txt blocks AI crawlers (GPTBot, ClaudeBot, anthropic-ai,
+CCBot, Google-Extended …) is not used, because every item goes through Claude. Checked that day and dropped:
+Yonhap, CNBC, BBC (were in use), and not added: 매일경제, 서울경제, 머니투데이, NYT, Guardian, MarketWatch, NPR, DW, CBS,
+Al Jazeera, ABC, Nikkei. US Treasury and Statistics Korea publish no working RSS (404) and IMF refuses scripts (403).
+Stored and shown: headline, link, time and our own 1–2 line Korean summary only — never the article text.
 
 Not used: Reuters (no public RSS any more), Bloomberg/WSJ/FT (paywall), Investing.com (terms forbid scraping).
 
