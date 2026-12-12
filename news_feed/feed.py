@@ -5,7 +5,7 @@ Format: docs/FEED-FORMAT.md. Bump FEED_VERSION on breaking changes.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from .macro import atomic_write_json, later, market_line, upcoming
 
 FEED_VERSION = 2
 MAX_ITEMS = 200
+NOTICE_HOURS, NOTICE_MAX = 48, 50  # Upbit notices kept in items on top of MAX_ITEMS
 MY_COINS = ("BTC", "XLM")
 
 
@@ -84,6 +85,20 @@ def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], so
         items.append(feed_item(r))
         if len(items) >= MAX_ITEMS:
             break
+    # Upbit notices of the last 48 h always ride along (coinai gen2 reads them from items), so busy news
+    # sources cannot push them out of the newest 200.
+    since = (now - timedelta(hours=NOTICE_HOURS)).isoformat(timespec="seconds")
+    notices: set = set()
+    for r in rows:
+        if len(notices) >= NOTICE_MAX or (r.get("published_at") or r.get("collected_at") or "") < since:
+            break
+        if r.get("source") != "Upbit" or r.get("id") in notices:
+            continue
+        notices.add(r.get("id"))
+        if r.get("id") not in seen:
+            seen.add(r.get("id"))
+            items.append(feed_item(r))
+    items.sort(key=lambda i: i["published_at"] or "", reverse=True)
     briefs = read_tail(data_dir / "briefs.jsonl", 1) if brief else []  # AI off: no stale brief
     return {
         "version": FEED_VERSION,

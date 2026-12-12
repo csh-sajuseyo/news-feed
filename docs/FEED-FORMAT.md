@@ -21,7 +21,7 @@ only the news-feed collector writes it.
 | `calendar_later` | array | up to 5 events after those 7 days (within 45 days), same fields — show 「다음 일정」 when `calendar_7d` is empty |
 | `counts` | object | `items`, `classified`, `unclassified`, `important`, `body_summaries` (numbers among `items`) |
 | `summary_status`, `ai_plus`, `weekly` | | see below |
-| `items` | array | the newest **200** news / notices, newest first |
+| `items` | array | the newest **200** news / notices, newest first — plus any Upbit notices of the last 48 h (up to 50) that fell outside those 200, so notices are never pushed out |
 | `sources` | object | per-source status of the last poll: `"ok:25"`, `"error:..."`, `"fallback:..."` |
 
 ## `items[]` — one news item or exchange notice
