@@ -176,7 +176,7 @@ def call_ask(text: str, timeout: float = 9000) -> tuple[str | None, dict, str]:
         return a.read_text(encoding="utf-8"), info, ""
 
 
-def call_local(text: str, timeout: float = 900) -> tuple[str | None, str]:
+def call_local(text: str, timeout: float = 1800) -> tuple[str | None, str]:
     body = json.dumps({"model": config.LOCAL_MODEL, "prompt": text, "stream": False, "format": "json",
                        "options": {"temperature": 0.3, "num_ctx": 16384}}).encode()
     req = urllib.request.Request("http://127.0.0.1:11434/api/generate", body, {"Content-Type": "application/json"})
