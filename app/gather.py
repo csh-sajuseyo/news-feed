@@ -1,0 +1,172 @@
+"""앱 출처 모으기 + 탭별 목록. 남기는 것: 제목·링크·시각·출처·설명(240자 이하). 원문은 저장하지 않는다.
+
+기존 수집기 기록(news_events.jsonl)은 읽기만 한다 — 💹 경제·코인, 🌏 세계 일부, 🏠 부동산 낱말 걸린 경제 뉴스.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from news_feed.sources import Fetcher
+from news_feed.store import read_tail
+
+from . import config
+
+LOCK = threading.Lock()
+KEEP_DAYS = 8
+MAX_LINES = 20000
+UNDATED_MAX = 5                  # 날짜 없는 피드는 한 번에 앞(최신) 5건만
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def items_file(data: Path | None = None) -> Path:
+    return (data or config.DATA) / "items.jsonl"
+
+
+def _host(url: str) -> str:
+    return urlsplit(url).hostname or ""
+
+
+def gather(fetcher: Fetcher | None = None, data: Path | None = None, now: datetime | None = None,
+           sleep=time.sleep) -> dict[str, str]:
+    """APP_FEEDS 를 한 번씩 받아 새 줄만 덧붙인다. 한 출처가 실패해도 나머지는 계속. {출처: 상태}."""
+    fetcher = fetcher or Fetcher()
+    now = now or now_utc()
+    f = items_file(data)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    since = iso(now - timedelta(days=KEEP_DAYS))
+    status: dict[str, str] = {}
+    new: list[dict] = []
+    last_host = ""
+    with LOCK:
+        seen = {r.get("id") for r in read_tail(f, MAX_LINES)}
+    for feed in config.APP_FEEDS:
+        if _host(feed.url) == last_host:
+            sleep(3)                                     # 같은 주인에게는 띄워서
+        last_host = _host(feed.url)
+        try:
+            got = fetcher.rss(feed)
+        except Exception as e:                           # 네트워크·HTTP·깨진 XML — 다른 출처는 계속
+            status[feed.name] = f"error:{type(e).__name__}"
+            continue
+        n = undated = 0
+        for it in got:
+            if not it.published_at:                      # 날짜 없는 피드(과기정통부): 처음 받을 때 옛 글이 「지금」으로 몰리지 않게
+                undated += 1
+                if undated > UNDATED_MAX:
+                    continue
+            pub = it.published_at or iso(now)
+            if it.id in seen or pub < since or not it.url.startswith(("http://", "https://")):
+                continue
+            seen.add(it.id)
+            new.append({"id": it.id, "tab": feed.group, "source": feed.name, "title": it.title, "url": it.url,
+                        "summary": it.summary[:240], "published_at": pub, "collected_at": iso(now)})
+            n += 1
+        status[feed.name] = f"ok:{n}"
+    with LOCK:
+        if new:
+            with f.open("a", encoding="utf-8", newline="\n") as h:
+                for r in new:
+                    h.write(json.dumps(r, ensure_ascii=False) + "\n")
+        _trim(f)
+    return status
+
+
+def _trim(f: Path) -> None:
+    rows = read_tail(f, MAX_LINES + 1)
+    if len(rows) <= MAX_LINES:
+        return
+    tmp = f.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8", newline="\n") as h:
+        for r in rows[-MAX_LINES // 2:]:
+            h.write(json.dumps(r, ensure_ascii=False) + "\n")
+    os.replace(tmp, f)
+
+
+_events_cache: dict = {"path": None, "offset": 0, "rows": []}
+EVENTS_TAIL_BYTES = 3_000_000    # 처음엔 끝 3MB만(9MB 통째 읽기가 바쁜 노트북에서 46초 걸림), 그 뒤엔 새로 붙은 만큼만
+EVENTS_KEEP = 8000
+NL = bytes([10])
+
+
+def _event_tab_rows(r: dict) -> list[dict]:
+    title, url = r.get("title") or "", r.get("url") or ""
+    if not title or not r.get("id"):
+        return []
+    src = r.get("source") or ""
+    base = {"id": r["id"], "source": src, "title": title, "url": url, "summary": (r.get("summary") or "")[:240],
+            "published_at": r.get("published_at") or r.get("collected_at") or ""}
+    tab = "world" if src in config.WORLD_EVENT_SOURCES else "econ"
+    out = [{**base, "tab": tab}]
+    if tab == "econ" and any(w in title for w in config.ESTATE_WORDS):
+        out.append({**base, "tab": "estate"})            # 같은 뉴스가 🏠 에도(중복 괜찮음)
+    return out
+
+
+def event_rows(path: Path | None = None) -> list[dict]:
+    """기존 수집기 기록(덧붙이기만 하는 파일)을 탭 줄 꼴로. 읽기만 한다."""
+    path = path or config.EVENTS
+    c = _events_cache
+    with LOCK:
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return []
+        if c["path"] != str(path) or size < c["offset"]:          # 다른 파일이거나 줄었으면 처음부터
+            c.update(path=str(path), offset=max(0, size - EVENTS_TAIL_BYTES), rows=[], first=True)
+        if size == c["offset"]:
+            return c["rows"]
+        with path.open("rb") as h:
+            h.seek(c["offset"])
+            chunk = h.read(size - c["offset"])
+        if c.pop("first", False) and c["offset"] > 0:              # 중간에서 시작했으면 첫 조각 줄은 버림
+            cut = chunk.find(NL) + 1
+            chunk, c["offset"] = chunk[cut:], c["offset"] + cut
+        end = chunk.rfind(NL) + 1                               # 아직 다 안 쓴 마지막 줄은 다음에
+        rows = list(c["rows"])
+        for line in chunk[:end].splitlines():
+            try:
+                rows.extend(_event_tab_rows(json.loads(line)))
+            except ValueError:
+                continue
+        c["offset"] += end
+        c["rows"] = rows[-EVENTS_KEEP:]
+        return c["rows"]
+
+
+def tab_items(tab: str, hours: float = 48, limit: int = 60, now: datetime | None = None,
+              data: Path | None = None, events: Path | None = None) -> list[dict]:
+    """그 탭의 최근 줄, 새 것 먼저. 같은 id·같은 제목은 한 번만."""
+    now = now or now_utc()
+    since = iso(now - timedelta(hours=hours))
+    rows = [r for r in read_tail(items_file(data), MAX_LINES) if r.get("tab") == tab]
+    rows += [r for r in event_rows(events) if r["tab"] == tab]
+    rows = [r for r in rows if since <= (r.get("published_at") or "") <= iso(now + timedelta(minutes=10))]
+    rows.sort(key=lambda r: r["published_at"], reverse=True)
+    seen, out = set(), []
+    for r in rows:
+        k = (r["id"], r["title"].strip())
+        if r["id"] in seen or k[1] in seen:
+            continue
+        seen.update(k)
+        out.append(r)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def last_gather(data: Path | None = None) -> str | None:
+    rows = read_tail(items_file(data), 1)
+    return rows[-1].get("collected_at") if rows else None

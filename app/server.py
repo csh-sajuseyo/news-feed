@@ -1,0 +1,260 @@
+"""한숨에(가칭) 서버 — 127.0.0.1:18774 전용. 폰은 tailscale serve 8447 로만 본다(funnel 안 씀).
+
+  C:\\Python314\\pythonw.exe -B app\\server.py      # 예약 작업 「NewsFeed App」이 10분마다 부름. 포트가 자물쇠(이미 떠 있으면 안 켬)
+  python -B app\\server.py --brief morning|evening|weekly [--local]   # 지금 한 판 만들기(시험용, --local 은 API 없이)
+
+하는 일: 15분마다 앱 출처 모으기, 브리핑 시각(07:00·18:30·월 07:10)에 브리핑, 아침 브리핑 알림 하루 한 번.
+지키는 것: 127.0.0.1 에만 묶음. 정해 둔 파일만 내줌. POST 는 JSON·4KB 이하·같은 곳(Origin)에서만. 열쇠 내용은 어디에도 쓰지 않음.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+import urllib.request
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+if sys.stdout is None or sys.stderr is None:          # pythonw: 표준 출력이 없다
+    sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # 저장소 뿌리에서 news_feed·app 를 찾게
+
+from app import brief, config, gather, push  # noqa: E402
+
+APP = "hansume-news"         # /health 가 돌려주는 이름 — 포트에 떠 있는 것이 진짜 이 서버인지 볼 때
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+          "/style.css": ("style.css", "text/css; charset=utf-8"), "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+          "/icon-192.png": ("icon-192.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png"),
+          "/badge.png": ("badge.png", "image/png")}
+
+
+def log(s: str) -> None:
+    try:
+        config.DATA.mkdir(parents=True, exist_ok=True)
+        f = config.DATA / "server.log"
+        if f.exists() and f.stat().st_size > 300_000:
+            f.replace(f.with_suffix(".old.log"))
+        with f.open("a", encoding="utf-8") as h:
+            h.write(f"{datetime.now():%m-%d %H:%M:%S} {s}\n")
+    except OSError:
+        pass
+
+
+def manifest() -> dict:
+    return {"name": config.APP_NAME, "short_name": config.APP_SHORT, "start_url": "/", "scope": "/",
+            "display": "standalone", "background_color": "#f6f4ef", "theme_color": "#1f2a44", "lang": "ko",
+            "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                      {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
+
+
+def meta() -> dict:
+    try:
+        ev = datetime.fromtimestamp(config.EVENTS.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+    except OSError:
+        ev = None
+    return {"name": config.APP_NAME, "ver": config.VER, "tabs": [{"key": k, "name": n} for k, n in config.TABS],
+            "gathered_at": gather.last_gather(), "events_at": ev}
+
+
+def tab_view(tab: str) -> dict:
+    items = gather.tab_items(tab, hours=72, limit=60)
+    lb = brief.latest()
+    secs = []
+    for kind in ("morning", "evening", "weekly"):
+        b = lb.get(kind)
+        for s in (b or {}).get("sections") or []:
+            if s["tab"] == tab:
+                secs.append({"kind": kind, "name": b["name"], "day": b["day"], "made_at": b["made_at"], **s})
+    secs.sort(key=lambda s: s["made_at"], reverse=True)
+    return {"tab": tab, "items": [{k: r.get(k) for k in ("title", "url", "source", "published_at")} for r in items],
+            "briefs": secs[:2]}
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "hansume"
+    sys_version = ""
+
+    def log_message(self, *a):
+        pass
+
+    def out(self, code: int, body: bytes, ctype="application/json; charset=utf-8", cache="no-store"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+                         "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def js(self, v, code=200):
+        self.out(code, json.dumps(v, ensure_ascii=False).encode())
+
+    def do_GET(self):
+        u = urlsplit(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        p = "/" if u.path == "/index.html" else u.path
+        if p in STATIC:
+            name, ctype = STATIC[p]
+            f = config.WEB / name
+            return self.out(200, f.read_bytes(), ctype, "no-cache") if f.exists() else self.js({"error": "없음"}, 404)
+        if p == "/manifest.webmanifest":
+            return self.out(200, json.dumps(manifest(), ensure_ascii=False).encode(), "application/manifest+json", "no-cache")
+        if p == "/api/meta":
+            return self.js(meta())
+        if p == "/api/briefs":
+            return self.js({"briefs": brief.latest()})
+        if p == "/api/tab":
+            t = q.get("t", "")
+            return self.js(tab_view(t)) if t in config.TAB_KEYS else self.js({"error": "탭"}, 400)
+        if p == "/api/vapid":
+            return self.js({"key": push.keys()[1]})
+        if p == "/health":
+            return self.js({"ok": True, "app": APP, "pid": os.getpid(), "ver": config.VER})
+        return self.js({"error": "없음"}, 404)
+
+    def body(self):
+        if "application/json" not in self.headers.get("Content-Type", ""):
+            return None
+        o = self.headers.get("Origin")
+        if o and urlsplit(o).netloc != self.headers.get("Host", ""):
+            return None
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if not 0 < n <= 4096:
+            return None
+        try:
+            return json.loads(self.rfile.read(n))
+        except ValueError:
+            return None
+
+    def do_POST(self):
+        u = urlsplit(self.path)
+        d = self.body()
+        if not isinstance(d, dict):
+            return self.js({"error": "받을 수 없는 요청"}, 400)
+        if u.path in ("/api/subscribe", "/api/unsubscribe"):
+            ok, why = push.subscribe(d.get("subscription"), u.path == "/api/subscribe")
+            return self.js({"ok": ok, "why": why}, 200 if ok else 400)
+        return self.js({"error": "없음"}, 404)
+
+
+class Server(ThreadingHTTPServer):
+    """한 포트에 하나만(윈도우: SO_REUSEADDR 끄고 독점 묶기)."""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def handle_error(self, request, client_address):
+        e = sys.exc_info()[1]
+        log(f"요청 처리 오류: {type(e).__name__}: {e}")
+
+
+def is_me(port: int, timeout: float = 3.0) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=timeout) as r:
+            return json.loads(r.read()).get("app") == APP
+    except Exception:
+        return False
+
+
+def bind(port: int = config.PORT, tries: int = 10, gap: float = 2.0, sleep=time.sleep):
+    last: OSError | None = None
+    for i in range(tries):
+        try:
+            return Server(("127.0.0.1", port), H), ""
+        except OSError as e:
+            last = e
+        if is_me(port):
+            return None, "이미 떠 있음"
+        if i < tries - 1:
+            sleep(gap)
+    return None, f"포트를 못 잡음({tries}번, {type(last).__name__})"
+
+
+_busy = threading.Lock()
+
+
+def run_brief(kind: str) -> None:
+    if not _busy.acquire(blocking=False):
+        return
+    try:
+        b = brief.make(kind)
+        log(f"브리핑 {kind}: {b['made_by']} · 기사 {b['items_in']} · 탭 {len(b['sections'])} · 버림 {b['dropped']}"
+            + (f" · ${b['usd']}" if b.get("usd") is not None else "") + (f" · {' / '.join(b['notes'])}" if b["notes"] else ""))
+    except Exception as e:
+        log(f"브리핑 {kind} 실패: {type(e).__name__}: {e}")
+    finally:
+        _busy.release()
+
+
+def loop() -> None:
+    last_gather = 0.0
+    tried: set[tuple[str, str]] = set()
+    while True:
+        now = datetime.now(timezone.utc)
+        if time.time() - last_gather >= config.GATHER_EVERY_MIN * 60:
+            last_gather = time.time()
+            try:
+                st = gather.gather()
+                bad = [k for k, v in st.items() if v.startswith("error")]
+                log(f"모음: 새 {sum(int(v[3:]) for v in st.values() if v.startswith('ok:'))}건"
+                    + (f" · 실패 {', '.join(bad)}" if bad else ""))
+            except Exception as e:
+                log(f"모음 실패: {type(e).__name__}: {e}")
+        try:
+            for kind in brief.due(now):
+                key = (now.astimezone(brief.KST).date().isoformat(), kind)
+                if key not in tried:                     # 같은 판은 하루 한 번만 시도
+                    tried.add(key)
+                    threading.Thread(target=run_brief, args=(kind,), daemon=True).start()
+        except Exception as e:
+            log(f"브리핑 시계 실패: {type(e).__name__}: {e}")
+        try:
+            r = push.morning_push(brief.latest().get("morning"), datetime.now())
+            if r.startswith("보냄"):
+                log(f"아침 알림: {r}")
+        except Exception as e:
+            log(f"아침 알림 실패: {type(e).__name__}: {e}")
+        time.sleep(60)
+
+
+def main() -> None:
+    if "--brief" in sys.argv:
+        kind = sys.argv[sys.argv.index("--brief") + 1]
+        skip = (lambda t: (None, {}, "로컬 지정")) if "--local" in sys.argv else brief.call_ask   # --local: API 없이(상한 닿은 날 시험용)
+        b = brief.make(kind, ask=skip)
+        print(json.dumps({k: b[k] for k in ("kind", "made_by", "items_in", "dropped", "notes", "usd")}, ensure_ascii=False))
+        return
+    if "--gather" in sys.argv:
+        print(json.dumps(gather.gather(), ensure_ascii=False))
+        return
+    srv, why = bind()
+    if srv is None:
+        log(f"안 켬: {why} pid {os.getpid()}")
+        return
+    threading.excepthook = lambda a: log(f"일꾼 오류: {a.exc_type.__name__}: {a.exc_value}")
+    threading.Thread(target=loop, daemon=True).start()
+    log(f"켜짐 127.0.0.1:{config.PORT} pid {os.getpid()} {config.VER}")
+    try:
+        srv.serve_forever()
+    finally:
+        log(f"꺼짐 pid {os.getpid()}")
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()

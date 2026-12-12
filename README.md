@@ -21,6 +21,10 @@ Claude Haiku로 분류하고, 6시간마다(02:20, 08:20, 14:20, 20:20 KST) Clau
 
 **주간 정리**: 일요일 08:30 KST, Sonnet 5.5 Batch(반값). 지난 7일 중요도 3 이상 기사의 요약으로 「이번 주 5줄 + 다음 주 볼 일정 3개」 → `feed.json`의 `weekly`, `data\weekly\YYYY-Www.md`. PC가 꺼져 있었으면 월요일 08:30까지 만든다.
 
+**뉴스 앱 「한숨에(가칭)」** (`app/`, 2026-12-12~): 폰 홈 화면 웹앱. 첫 화면 브리핑(아침 07:00 · 저녁 18:30 · 주간 월 07:10) + 탭(AI·기술 · 부동산 · 경제·코인 · 교육·공공 · 세계). 설계 `docs/뉴스앱_설계_v0.md`.
+서버 `C:\Python314\pythonw.exe -B app\server.py` (127.0.0.1:18774, 예약 작업 「NewsFeed App」이 10분마다 없으면 띄움, 폰은 `https://csh.tail1e3cf4.ts.net:8447`). 기록 `data\app\server.log`. 이름은 `app/config.py` 한 곳.
+수집기·`feed.json`·`news_events.jsonl`은 그대로(앱은 읽기만). 시험: `python -B -m pytest tests/test_app.py` (시스템 파이썬 — cryptography).
+
 비용 한도: `.env`의 `NEWS_FEED_DAILY_USD_CAP` (기본 $2.00, 분류 + 브리핑 합계, 00:00 KST 초기화).
 소스와 고른 이유: `docs/SOURCES.md`.
 
