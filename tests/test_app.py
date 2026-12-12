@@ -166,6 +166,13 @@ def test_vague_lines_dropped(env):
     assert dropped == len(BORING) and out["one_line"] == "" and out["sections"][0]["why"] == ""
     assert [ln["s"] for ln in ls] == ["", "구글이 무료 사용량을 두 배로 늘렸다. 학생 요금제도 냈다."]   # 뻔한 요약은 비움
     assert all(w in brief.prompt("morning", ["[1] (ai) x — y"], NOW) for w in brief.VAGUE)    # 지시문에도 금지 목록
+    # 12-13 아침 Haiku 판에서 실제로 나온 흐린 「왜 중요」·신호 설명(Opus 검토)
+    assert brief.vague("코인 가격 반등과 플랫폼 리스크가 동시에 보이니 투자 금액과 보관 방식을 점검할 만하다.")
+    assert brief.vague("AI 모델 공개와 접근을 국가 단위로 통제하려는 움직임이 제도화되는 첫 신호다.")
+    assert not brief.vague("비트코인이 4만8000달러 부근까지 반등해 아홉 주 하락세를 끊을 기세다")   # 숫자 든 좋은 줄은 남긴다
+    sig = brief.clean({"sections": [], "signals": [{"title": "미국 AI 다운로드 실명제 법안 발의", "ref": ai[0],
+                                                    "gist": "능력이 예상을 넘으면 흐름이 번질 때 맞는 방향이다."}]}, refs, "morning")[0]["signals"]
+    assert sig[0]["gist"] == ""
 
 
 def test_summary_copy_dropped(env):
