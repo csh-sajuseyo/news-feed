@@ -239,11 +239,13 @@ class Fetcher:
         out.append(("Binance", self.binance))
         return out
 
-    def collect(self) -> tuple[list[RawItem], dict[str, str]]:
-        """Fetch every source; a failing source never stops the others."""
+    def collect(self, only: set[str] | None = None) -> tuple[list[RawItem], dict[str, str]]:
+        """Fetch every source (or only the named ones); a failing source never stops the others."""
         items: list[RawItem] = []
         status: dict[str, str] = {}
         for name, job in self.jobs():
+            if only is not None and name not in only:
+                continue
             try:
                 got = job()
                 items.extend(got)

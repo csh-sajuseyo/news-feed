@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -41,6 +42,13 @@ SUMMARY_WINDOW_H = 24
 SAME_STORY_WINDOW_H = 36
 MONTHLY_STOPPED = "요약 멈춤(AI+ 월 한도)"
 RSS_TEXT_KEEP = 2000       # feed full texts kept in memory (never on disk) until summarised
+UPBIT_EVERY = 90           # Upbit notices are polled this often; the other sources every cfg["interval"]
+TICKER = re.compile(r"\(([A-Z0-9]{2,12})\)|\b([A-Z0-9]{2,12})/KRW\b")
+
+
+def rule_coins(title: str) -> list[str]:
+    """Free coin tickers from a title: 'Name(ABC)' or 'ABC/KRW'. Used when an item has no AI label."""
+    return sorted({a or b for a, b in TICKER.findall(title or "")})
 
 
 def load_config(env_path: Path = ROOT / ".env") -> dict:
@@ -51,6 +59,9 @@ def load_config(env_path: Path = ROOT / ".env") -> dict:
         "base_url": env.get("ANTHROPIC_BASE_URL") or None,
         "model": env.get("NEWS_FEED_MODEL", "claude-haiku-5-5"),
         "brief_model": env.get("NEWS_FEED_BRIEF_MODEL", "claude-sonnet-5-5"),
+        # Claude calls of any kind (classification, summaries, briefings, weekly). Default off (2026-12-12):
+        # coin-auto-trader only uses the Upbit notice rows, which need no AI.
+        "ai": env.get("NEWS_FEED_AI", "off").strip().lower() in ("on", "1", "true", "yes"),
         "cap": float(env.get("NEWS_FEED_DAILY_USD_CAP", "2.00")),
         "interval": int(env.get("NEWS_FEED_INTERVAL_SEC", "300")),
         "brief_times": [t.strip() for t in env.get("NEWS_FEED_BRIEF_TIMES", "02:20,08:20,14:20,20:20").split(",") if t.strip()],
@@ -103,10 +114,13 @@ class Collector:
         self.budget.shared = self.shared  # every Claude call is also written to the AI+ shared ledger
         self.brief_times = cfg.get("brief_times", [])
         self.ai_plus = cfg.get("ai_plus", True)
-        key = cfg["api_key"]
+        self.ai = cfg.get("ai", True)
+        key = cfg["api_key"] if self.ai else ""
         if classifier is None and key:
             classifier = Classifier(key, cfg["model"], self.budget, cfg["base_url"])
-        if not self.ai_plus:  # NEWS_AI_PLUS=off: classification only
+        if not self.ai:  # NEWS_FEED_AI=off: no Claude call at all
+            classifier = briefer = summarizer = weekly = None
+        elif not self.ai_plus:  # NEWS_AI_PLUS=off: classification only
             briefer = summarizer = weekly = None
         else:
             if briefer is None and key and self.brief_times:
@@ -134,7 +148,9 @@ class Collector:
         self._next_calendar = 0.0
         self._brief_tries: dict[str, list[float]] = {}
         self._relabel_tried: set[str] = set()
-        if self.classifier is None:
+        if not self.ai:
+            log.info("NEWS_FEED_AI is off — collecting only (no Claude calls)")
+        elif self.classifier is None:
             log.warning("ANTHROPIC_API_KEY missing in .env — collecting without AI classification or briefings")
 
     # ------------------------------------------------------------------ helpers
@@ -306,7 +322,7 @@ class Collector:
             return f"error:{type(exc).__name__}: {str(exc)[:160]}"
 
     # ------------------------------------------------------------------ main poll
-    def run_once(self) -> dict:
+    def run_once(self, only: set[str] | None = None) -> dict:
         now = datetime.now(timezone.utc)
         slow: dict[str, str] = {}
         if self.macro:
@@ -315,7 +331,7 @@ class Collector:
                     slow.update(job())
                 except Exception as exc:
                     slow[job.__name__] = f"error:{type(exc).__name__}"
-        items, status = self.fetcher.collect()
+        items, status = self.fetcher.collect(only)
         new: list[RawItem] = []
         skipped_old = 0
         for it in items:
@@ -338,7 +354,7 @@ class Collector:
             self.rss_text.pop(next(iter(self.rss_text)))
 
         if self.classifier is None:
-            ai, cost, stop = {}, 0.0, "no api key"
+            ai, cost, stop = {}, 0.0, "ai off" if not self.ai else "no api key"
         else:
             self.classifier.reserve = self._reserve(now)
             ai, cost, stop = self.classifier.classify(uniq)
@@ -362,6 +378,7 @@ class Collector:
                     **(ai.get(it.id) or {"coins": None, "event_type": None, "direction": None,
                                          "importance": None, "summary_ko": None,
                                          "why": None, "crypto_impact": None}),
+                    **({} if it.id in ai else {"coins": rule_coins(it.title)}),
                 }
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         self.seen.save()
@@ -378,14 +395,14 @@ class Collector:
         weekly = self.maybe_weekly(now)
         self.status = {**self.status, **status, **slow}
         try:
-            write_feed(self.data_dir, self.markets, self.calendar, self.status, now,
+            write_feed(self.data_dir, self.markets, self.calendar, self.status, now, brief=self.ai,
                        summary_status=self.summary_status if self.summarizer else "off",
                        ai_plus={"on": self.ai_plus, **(self.shared.status() if self.shared else {})})
             feed = "ok"
         except Exception as exc:
             feed = f"error:{type(exc).__name__}"
         summary = {
-            "at": now.isoformat(timespec="seconds"), "sources": status, "slow": slow or None,
+            "at": now.isoformat(timespec="seconds"), "only": sorted(only) if only else None, "sources": status, "slow": slow or None,
             "new": len(uniq), "skipped_old": skipped_old, "classified": len(ai), "cost_usd": round(cost, 6),
             "spent_today_usd": round(self.budget.spent(), 6), "classify_stopped": stop,
             "relabel": relabel, "summarize": summ, "brief": brief, "weekly": weekly, "feed": feed,
@@ -397,12 +414,17 @@ class Collector:
     def run_forever(self, duration_sec: float | None = None) -> None:
         end = time.monotonic() + duration_sec if duration_sec else None
         interval = self.cfg["interval"]
+        tick = min(interval, UPBIT_EVERY)
+        next_full = 0.0
         while True:
             started = time.monotonic()
+            full = started >= next_full
+            if full:
+                next_full = started + interval
             try:
-                log.info("%s", json.dumps(self.run_once(), ensure_ascii=False))
+                log.info("%s", json.dumps(self.run_once(None if full else {"Upbit"}), ensure_ascii=False))
             except Exception:
                 log.exception("poll failed")
-            if end and time.monotonic() + interval > end:
+            if end and time.monotonic() + tick > end:
                 return
-            time.sleep(max(1.0, interval - (time.monotonic() - started)))
+            time.sleep(max(1.0, tick - (time.monotonic() - started)))

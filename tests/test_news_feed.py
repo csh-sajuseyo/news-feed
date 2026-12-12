@@ -58,7 +58,7 @@ class FakeFetcher:
     def __init__(self, items):
         self.items = items
 
-    def collect(self):
+    def collect(self, only=None):
         return list(self.items), {"fake": f"ok:{len(self.items)}"}
 
 

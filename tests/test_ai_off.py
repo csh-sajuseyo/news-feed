@@ -1,0 +1,58 @@
+"""NEWS_FEED_AI off (default): no Claude client at all, Upbit notice rows keep source/id/title/coins/published_at."""
+import json
+
+from news_feed.collector import Collector, load_config, rule_coins
+from news_feed.sources import Fetcher, RawItem
+
+
+class FakeFetcher:
+    def __init__(self, items):
+        self.items, self.asked = items, []
+
+    def collect(self, only=None):
+        self.asked.append(only)
+        return list(self.items), {"Upbit": f"ok:{len(self.items)}"}
+
+
+def test_ai_default_off(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("ANTHROPIC_API_KEY=fake\n", encoding="utf-8")
+    assert load_config(env)["ai"] is False
+    env.write_text("ANTHROPIC_API_KEY=fake\nNEWS_FEED_AI=on\n", encoding="utf-8")
+    assert load_config(env)["ai"] is True
+
+
+def test_rule_coins():
+    assert rule_coins("리추얼(RITUAL) 입출금 일시 중단 안내") == ["RITUAL"]
+    assert rule_coins("SOON/KRW 거래 수수료 무료 이벤트") == ["SOON"]
+    assert rule_coins("에이(AAA), 비(BBB) KRW 마켓 디지털 자산 추가") == ["AAA", "BBB"]
+    assert rule_coins("12월 1주차 GAS 지급 안내") == []
+
+
+def test_ai_off_collects_notice_rows_without_claude(tmp_path):
+    (tmp_path / "briefs.jsonl").write_text(json.dumps({"id": "old", "slot": "x"}) + "\n", encoding="utf-8")
+    cfg = {"api_key": "fake-key", "base_url": None, "model": "claude-haiku-5-5", "cap": 1.0, "interval": 300,
+           "ai": False, "brief_times": ["08:20"], "shared_dir": ""}
+    it = RawItem("Upbit", "upbit_notice", "리추얼(RITUAL) KRW 마켓 디지털 자산 추가",
+                 "https://upbit.com/service_center/notice?id=1", "2026-12-12T03:49:59+00:00", group="exchange")
+    col = Collector(cfg, data_dir=tmp_path, fetcher=FakeFetcher([it]), macro=False)
+    assert col.classifier is col.briefer is col.summarizer is col.weekly is None
+    s = col.run_once({"Upbit"})
+    assert s["classified"] == 0 and s["cost_usd"] == 0 and s["classify_stopped"] == "ai off"
+    assert col.fetcher.asked == [{"Upbit"}]
+    row = json.loads((tmp_path / "news_events.jsonl").read_text(encoding="utf-8"))
+    assert row["source_kind"] == "upbit_notice" and row["coins"] == ["RITUAL"]
+    feed = json.loads((tmp_path / "feed.json").read_text(encoding="utf-8"))
+    assert feed["brief"] is None  # the old brief is not shown as if it were current
+    item = feed["items"][0]
+    assert {k: item[k] for k in ("source", "id", "title", "coins", "published_at")} == {
+        "source": "Upbit", "id": it.id, "title": it.title, "coins": ["RITUAL"],
+        "published_at": "2026-12-12T03:49:59+00:00"}
+
+
+def test_collect_only_named_sources():
+    f = Fetcher()
+    called = []
+    f.jobs = lambda: [("A", lambda: called.append("A") or []), ("Upbit", lambda: called.append("U") or [])]
+    _, status = f.collect({"Upbit"})
+    assert called == ["U"] and list(status) == ["Upbit"]

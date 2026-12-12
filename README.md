@@ -15,7 +15,9 @@ Claude Haiku로 분류하고, 6시간마다(02:20, 08:20, 14:20, 20:20 KST) Clau
 
 **본문 요약**: 분류된 코인·세계경제 기사 전부(광고·가격 알림 제외, 거래소 공지는 BTC·XLM만)를 중요도 높은 순으로, 5분마다 12건씩 원문 페이지를 읽어(robots.txt 준수, 같은 사이트 4초 간격, 실패 시 1번만 재시도, 로그인·유료·차단 사이트 제외, 앞 3,000자; RSS에 본문이 있으면 그것 먼저) Haiku로 읽을거리를 만든다: `lead` 3줄 · `body` 6~10문장 · `numbers` 0~5개 · `impact`(추정). 같은 사건 기사는 한 번만 요약하고 「같은 소식 n건」으로 묶는다. 원문은 저장하지 않는다. 요약 하루 상한 `NEWS_FEED_SUMMARY_USD_CAP`(기본 $0.30) — 상한이 가까우면 중요도 낮은 것부터 멈춘다. 지난 24시간 채우기: `.venv\Scripts\python run.py --summarize-backfill`.
 
-**AI+** (`NEWS_AI_PLUS=on`, 기본): 본문 요약·브리핑·주간 정리. `off`면 분류만 한다. 모든 Claude 호출은 `cost_ledger.json`과 함께 공용 장부 `C:\CodexProjects\_ai\ledger.jsonl`에도 한 줄씩 남고, `_ai\limits.json`의 `"news-feed"` 월 한도(기본 $15)에 닿으면 요약·브리핑·주간 정리만 멈춘다(수집·분류는 계속).
+**AI 끄고 켜기** (`NEWS_FEED_AI`, 기본 `off`, 2026-12-12~): `off`면 Claude를 한 번도 부르지 않는다(분류·요약·브리핑·주간 정리 모두 꺼짐, 비용 0). 수집은 그대로: 업비트 공지는 90초마다, 나머지 소스는 `NEWS_FEED_INTERVAL_SEC`(기본 300초)마다. AI 없이도 공지 줄의 `coins`는 제목의 `이름(ABC)`·`ABC/KRW`에서 채우고, `feed.json`의 `brief`는 `null`. 다시 켜려면 `.env`에 `NEWS_FEED_AI=on`을 넣고 수집기를 다시 띄운다.
+
+**AI+** (`NEWS_AI_PLUS=on`, 기본, `NEWS_FEED_AI=on`일 때만): 본문 요약·브리핑·주간 정리. `off`면 분류만 한다. 모든 Claude 호출은 `cost_ledger.json`과 함께 공용 장부 `C:\CodexProjects\_ai\ledger.jsonl`에도 한 줄씩 남고, `_ai\limits.json`의 `"news-feed"` 월 한도(기본 $15)에 닿으면 요약·브리핑·주간 정리만 멈춘다(수집·분류는 계속).
 
 **주간 정리**: 일요일 08:30 KST, Sonnet 5.5 Batch(반값). 지난 7일 중요도 3 이상 기사의 요약으로 「이번 주 5줄 + 다음 주 볼 일정 3개」 → `feed.json`의 `weekly`, `data\weekly\YYYY-Www.md`. PC가 꺼져 있었으면 월요일 08:30까지 만든다.
 

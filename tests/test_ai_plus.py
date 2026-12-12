@@ -92,7 +92,7 @@ def test_monthly_limit_stops_summaries_and_briefs_but_not_classification(tmp_pat
 
 def test_ai_plus_off_means_classification_only(tmp_path):
     env = tmp_path / ".env"
-    text = "ANTHROPIC_API_KEY=sk-test-not-real\nNEWS_AI_PLUS=off\nNEWS_AI_SHARED_DIR=" + str(tmp_path / "_ai") + "\n"
+    text = "ANTHROPIC_API_KEY=sk-test-not-real\nNEWS_FEED_AI=on\nNEWS_AI_PLUS=off\nNEWS_AI_SHARED_DIR=" + str(tmp_path / "_ai") + "\n"
     env.write_text(text, encoding="utf-8")
     c = load_config(env)
     assert c["ai_plus"] is False and c["summary_cap"] == 0.30

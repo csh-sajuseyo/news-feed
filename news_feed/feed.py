@@ -71,7 +71,8 @@ def latest_weekly(data_dir: Path) -> dict | None:
 
 
 def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], sources: dict[str, str],
-               now: datetime | None = None, summary_status: str = "off", ai_plus: dict | None = None) -> dict:
+               now: datetime | None = None, summary_status: str = "off", ai_plus: dict | None = None,
+               brief: bool = True) -> dict:
     now = now or datetime.now(timezone.utc)
     rows = load_events(data_dir, 3000)
     rows.sort(key=lambda r: r.get("published_at") or r.get("collected_at") or "", reverse=True)
@@ -83,7 +84,7 @@ def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], so
         items.append(feed_item(r))
         if len(items) >= MAX_ITEMS:
             break
-    briefs = read_tail(data_dir / "briefs.jsonl", 1)
+    briefs = read_tail(data_dir / "briefs.jsonl", 1) if brief else []  # AI off: no stale brief
     return {
         "version": FEED_VERSION,
         "generated_at": now.isoformat(timespec="seconds"),
