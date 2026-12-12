@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에(가칭) — 첫 화면은 브리핑, 탭은 주제별 최신 제목. 이름은 서버(app/config.py)에서 받는다.
-const VER = 'v1';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v2';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '☀ 아침'], ['evening', '🌙 저녁'], ['weekly', '🗓 주간']];
 const $ = (s) => document.querySelector(s);
 let META = { name: '한숨에', tabs: [] };
@@ -34,9 +34,19 @@ function route() {
   window.scrollTo(0, 0);
 }
 
+// 줄 끝 작은 회색 출처(「뉴시스 · 동아일보 외 1」). 눌러 펼치면 요약 + 원문 링크.
+function srcText(links) {
+  const n = links.map((k) => k.source);
+  return n.slice(0, 2).join(' · ') + (n.length > 2 ? ` 외 ${n.length - 2}` : '');
+}
+function fold(text, links, more) {
+  return el('details', {}, el('summary', {}, document.createTextNode(text + ' '), el('span', { class: 'src', text: srcText(links) })),
+    more ? el('p', { class: 'more', text: more }) : null,
+    el('ul', { class: 'orig' }, ...links.map((k) => el('li', {}, el('a', { href: safe(k.url), target: '_blank', rel: 'noopener', text: `${k.title} ↗` }),
+      el('span', { text: k.source })))));
+}
 function lines(sec) {
-  return el('ul', {}, ...sec.lines.map((l) => el('li', {}, document.createTextNode(l.t + ' '),
-    el('span', { class: 'src' }, ...l.links.map((k) => el('a', { href: safe(k.url), target: '_blank', rel: 'noopener', title: k.title, text: k.source }))))));
+  return el('ul', {}, ...sec.lines.map((l) => el('li', {}, fold(l.t, l.links, l.s))));
 }
 function section(sec) {
   return el('section', { class: `card t-${sec.tab}` }, el('h2', { text: sec.name }), lines(sec),
@@ -62,7 +72,7 @@ function showBrief(kind) {
   b.sections.forEach((s) => v.append(section(s)));
   if (b.next_watch && b.next_watch.length) v.append(el('div', { class: 'watch' }, el('h2', { text: '👀 다음 주 볼 신호' }), el('ul', {}, ...b.next_watch.map((t) => el('li', { text: t })))));
   if (b.signals && b.signals.length) v.append(el('div', { class: 'watch' }, el('h2', { text: '💡 오늘의 기술 신호 (한톨에로 보냄)' }),
-    el('ul', {}, ...b.signals.map((s) => el('li', {}, document.createTextNode(s.title + ' '), el('span', { class: 'src' }, el('a', { href: safe(s.url), target: '_blank', rel: 'noopener', text: s.source })))))));
+    el('ul', {}, ...b.signals.map((s) => el('li', {}, fold(s.title, [{ source: s.source, url: s.url, title: s.headline || s.title }], s.gist))))));
   const by = b.made_by === 'haiku' ? 'AI 요약' : b.made_by === '제목만' ? '요약 없이 제목만(AI 쉼)' : `AI 요약(${b.made_by})`;
   v.append(el('p', { class: 'end', text: `브리핑 끝 · 기사 ${b.items_in}건에서 골랐음 · ${by}` }));
 }
@@ -75,9 +85,12 @@ async function showTab(tab) {
   v.replaceChildren();
   d.briefs.forEach((s) => v.append(el('section', { class: `card t-${tab}` }, el('h2', { text: `${s.name} · ${hm(s.made_at)}` }), lines(s),
     s.why ? el('p', { class: 'why' }, el('b', { text: '왜 중요 ' }), document.createTextNode(s.why)) : null)));
-  v.append(el('p', { class: 'sub', text: `최신 제목 ${d.items.length}건 · 누르면 원문` }));
-  v.append(d.items.length ? el('div', { class: 'list' }, ...d.items.map((r) => el('a', { href: safe(r.url), target: '_blank', rel: 'noopener' },
-    document.createTextNode(r.title), el('span', { text: `${r.source} · ${ago(r.published_at)}` }))))
+  v.append(el('p', { class: 'sub', text: `최신 제목 ${d.items.length}건 · 누르면 원문(영어 제목은 펼침)` }));
+  const meta = (r) => el('span', { text: `${r.source} · ${ago(r.published_at)}` });
+  v.append(d.items.length ? el('div', { class: 'list' }, ...d.items.map((r) => r.ko   // 영어 제목: 우리말로 보이고, 펼치면 원 제목
+    ? el('details', {}, el('summary', {}, document.createTextNode(r.ko), meta(r)),
+      el('a', { class: 'orig1', href: safe(r.url), target: '_blank', rel: 'noopener', lang: 'en', text: `${r.title} ↗` }))
+    : el('a', { href: safe(r.url), target: '_blank', rel: 'noopener' }, document.createTextNode(r.title), meta(r))))
     : el('p', { class: 'muted', text: '최근 3일 안 기사가 없습니다.' }));
 }
 
@@ -118,7 +131,7 @@ async function start() {
   $('#appname').textContent = META.name;
   $('#today').textContent = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
   const nav = $('#tabs');
-  nav.replaceChildren(el('button', { type: 'button', 'data-k': 'brief', text: '📰 브리핑', on: () => { history.replaceState(null, '', '/#brief'); route(); } }),
+  nav.replaceChildren(el('button', { type: 'button', 'data-k': 'brief', text: '브리핑', on: () => { history.replaceState(null, '', '/#brief'); route(); } }),
     ...META.tabs.map((t) => el('button', { type: 'button', 'data-k': t.key, text: t.name, on: () => { location.hash = t.key; } })));
   $('#ver').textContent = `판 ${VER} · 자료 ${hm(META.gathered_at)}`;
   if (META.ver && META.ver !== VER) $('#newver').hidden = false;

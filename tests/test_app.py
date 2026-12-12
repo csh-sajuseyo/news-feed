@@ -142,6 +142,67 @@ def test_due_slots(tmp_path):
     assert brief.due(at(2026, 12, 15, 18, 40), tmp_path) == []                  # 이미 있으면 안 만듦
 
 
+BORING = [   # 12-12 실제로 나온 뻔한 말·번역투 — 이런 줄은 화면에 나오면 안 된다
+    "AI 기술의 급격한 발전과 글로벌 경제·정치적 긴장 속에서 자산과 보안의 중요성이 커지는 시점이다.",
+    "가상화폐는 AI의 선호 통화가 될 전망이며 디지털 유로의 암호화폐 유연성도 논의된다.",
+    "트럼프와 젠슨 황의 친분으로 엔비디아 칩의 중국 밀수 조사 지연 가능성이 제기된다.",
+    "AI 기술이 산업 전반과 국가 보안 정책의 핵심 변수로 자리 잡고 있다.",
+    "글로벌 무역 정책과 금리 변동은 개인의 가처분 소득과 투자 수익에 직결된다.",
+    "교육청에서 교원 업무 경감 방안이 강조된다.",
+]
+
+
+def test_vague_lines_dropped(env):
+    data, ev, _ = env
+    refs, _ = brief.collect_input("morning", NOW, data, ev)
+    ai = [n for n, r in refs.items() if r["tab"] == "ai"]
+    assert all(brief.vague(t) for t in BORING)
+    assert not brief.vague("오픈AI가 11일 GPT-6.3을 냈고 값은 절반이다.")
+    v = {"one_line": BORING[0], "sections": [{"tab": "ai", "why": BORING[4], "lines":
+         [{"t": t, "r": ai[:1]} for t in BORING] + [{"t": "오픈AI가 11일 새 모델을 냈고 값은 절반이다.", "s": BORING[3], "r": ai[:1]},
+                                                    {"t": "구글이 12일 무료 요금제를 늘렸다.", "s": "구글이 무료 사용량을 두 배로 늘렸다. 학생 요금제도 냈다.", "r": ai[:1]}]}]}
+    out, dropped = brief.clean(v, refs, "evening")
+    ls = out["sections"][0]["lines"]
+    assert dropped == len(BORING) and out["one_line"] == "" and out["sections"][0]["why"] == ""
+    assert [ln["s"] for ln in ls] == ["", "구글이 무료 사용량을 두 배로 늘렸다. 학생 요금제도 냈다."]   # 뻔한 요약은 비움
+    assert all(w in brief.prompt("morning", ["[1] (ai) x — y"], NOW) for w in brief.VAGUE)    # 지시문에도 금지 목록
+
+
+def test_summary_copy_dropped(env):
+    data, ev, _ = env
+    refs, _ = brief.collect_input("evening", NOW, data, ev)
+    n = next(iter(refs))
+    refs[n]["summary"] = "정부는 내년부터 공무원 수당을 월 5만 원씩 올리기로 했다고 밝혔다"
+    v = {"sections": [{"tab": refs[n]["tab"], "lines": [{"t": "정부가 공무원 수당을 올린다.", "s": "정부는 내년부터 공무원 수당을 월 5만 원씩 올리기로 했다.", "r": [n]}]}]}
+    out, _ = brief.clean(v, refs, "evening")
+    assert out["sections"][0]["lines"][0]["s"] == ""                       # 설명 문장 베낀 요약은 버림
+
+
+def test_translate_english_titles(tmp_path):
+    ev = tmp_path / "news_events.jsonl"
+    rows = [{"id": "c1", "source": "CoinDesk", "title": "Bitcoin rebounds toward $48,000", "url": "https://c.example/1",
+             "published_at": (NOW - timedelta(hours=1)).isoformat()},
+            {"id": "c2", "source": "Cointelegraph", "title": "Coinbase chief says crypto will win", "url": "https://c.example/2",
+             "published_at": (NOW - timedelta(hours=2)).isoformat()},
+            {"id": "k1", "source": "Hankyung", "title": "비트코인 반등", "url": "https://h.example/1",
+             "published_at": (NOW - timedelta(hours=1)).isoformat()}]
+    ev.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    gather._events_cache["path"] = None
+    sent = []
+
+    def ask(text):
+        sent.append(text)
+        return '{"1": "비트코인 4만 8천 달러 향해 반등", "2": "Coinbase CEO says"}', {}, ""   # 2번은 영어로 옴 → 안 받음
+    n, why = brief.translate(tmp_path, ev, NOW, ask=ask, local=lambda t: pytest.fail("로컬 안 감"))
+    assert (n, why) == (1, "") and "비트코인 반등" not in sent[0]
+    assert brief.ko_titles(tmp_path) == {"c1": "비트코인 4만 8천 달러 향해 반등"}
+    again = []
+    n, why = brief.translate(tmp_path, ev, NOW, ask=lambda t: (again.append(t), (None, {}, "상한"))[1], local=lambda t: (None, "로컬 실패"))
+    assert n == 0 and "상한" in why and "로컬 실패" in why
+    assert "Coinbase" in again[0] and "Bitcoin" not in again[0]            # 이미 옮긴 c1은 다시 안 보냄
+    assert brief.ko_titles(tmp_path) == {"c1": "비트코인 4만 8천 달러 향해 반등"}
+
+
 def test_copy_check():
     assert brief.copied("오늘 OpenAI가 Introducing GPT-6.3 Astra model 를 냈다", ["Introducing GPT-6.3 Astra model to everyone"])
     assert not brief.copied("오픈AI가 새 모델을 냈다", ["Introducing GPT-6.3 Astra model to everyone"])
@@ -208,7 +269,8 @@ def test_server_routes(tmp_path, monkeypatch):
         with get("/api/meta") as r:
             assert json.loads(r.read())["ver"] == config.VER
         with get("/api/tab?t=ai") as r:
-            assert "items" in json.loads(r.read())
+            d = json.loads(r.read())
+            assert "items" in d and all("ko" in x for x in d["items"])
         with pytest.raises(urllib.error.HTTPError):
             get("/api/tab?t=../x")
         with pytest.raises(urllib.error.HTTPError):

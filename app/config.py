@@ -7,7 +7,7 @@ from news_feed.sources import Feed
 
 APP_NAME = "한숨에"            # 가칭 — 성현님이 바꾸면 이 줄만 고친다(화면 제목·홈 화면 이름·알림 모두 여기서 읽음)
 APP_SHORT = "한숨에"
-VER = "v1"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
+VER = "v2"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
 PORT = 18774
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,11 +18,11 @@ EVENTS = ROOT / "data" / "news_events.jsonl"   # 기존 수집기 기록 — 읽
 HANTOL_INBOX = Path(r"C:\CodexProjects\hantol\줍기")   # 한톨에 1층 줍기 자리(.gitignore 안) — 기술 신호를 여기에도 둔다
 
 TABS = (   # (키, 화면 이름)
-    ("ai", "🤖 AI·기술"),
-    ("estate", "🏠 부동산"),
-    ("econ", "💹 경제·코인"),
-    ("edu", "🏫 교육·공공"),
-    ("world", "🌏 세계"),
+    ("ai", "AI"),          # 폰 탭 한 줄에 다 보이게 짧게(12-12 「경제·코」 잘림)
+    ("estate", "부동산"),
+    ("econ", "경제"),
+    ("edu", "교육"),
+    ("world", "세계"),
 )
 TAB_KEYS = tuple(k for k, _ in TABS)
 

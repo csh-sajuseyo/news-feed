@@ -62,6 +62,7 @@ def meta() -> dict:
 
 def tab_view(tab: str) -> dict:
     items = gather.tab_items(tab, hours=72, limit=60)
+    ko = brief.ko_titles()
     lb = brief.latest()
     secs = []
     for kind in ("morning", "evening", "weekly"):
@@ -70,7 +71,8 @@ def tab_view(tab: str) -> dict:
             if s["tab"] == tab:
                 secs.append({"kind": kind, "name": b["name"], "day": b["day"], "made_at": b["made_at"], **s})
     secs.sort(key=lambda s: s["made_at"], reverse=True)
-    return {"tab": tab, "items": [{k: r.get(k) for k in ("title", "url", "source", "published_at")} for r in items],
+    return {"tab": tab, "items": [{**{k: r.get(k) for k in ("title", "url", "source", "published_at")}, "ko": ko.get(r["id"], "")}
+                                  for r in items],
             "briefs": secs[:2]}
 
 
@@ -186,6 +188,7 @@ def bind(port: int = config.PORT, tries: int = 10, gap: float = 2.0, sleep=time.
 
 
 _busy = threading.Lock()
+TRANSLATE_EVERY_S = 3600
 
 
 def run_brief(kind: str) -> None:
@@ -201,8 +204,24 @@ def run_brief(kind: str) -> None:
         _busy.release()
 
 
+_tr_busy = threading.Lock()
+
+
+def run_translate() -> None:
+    if not _tr_busy.acquire(blocking=False):
+        return
+    try:
+        n, why = brief.translate()
+        if n or why:
+            log(f"영어 제목 옮김 {n}건" + (f" · {why}" if why else ""))
+    except Exception as e:
+        log(f"영어 제목 옮기기 실패: {type(e).__name__}: {e}")
+    finally:
+        _tr_busy.release()
+
+
 def loop() -> None:
-    last_gather = 0.0
+    last_gather = last_tr = 0.0
     tried: set[tuple[str, str]] = set()
     while True:
         now = datetime.now(timezone.utc)
@@ -215,6 +234,9 @@ def loop() -> None:
                     + (f" · 실패 {', '.join(bad)}" if bad else ""))
             except Exception as e:
                 log(f"모음 실패: {type(e).__name__}: {e}")
+        if time.time() - last_tr >= TRANSLATE_EVERY_S:      # 한 시간에 한 번, 새 영어 제목이 있을 때만 API(batch)
+            last_tr = time.time()
+            threading.Thread(target=run_translate, daemon=True).start()
         try:
             for kind in brief.due(now):
                 key = (now.astimezone(brief.KST).date().isoformat(), kind)

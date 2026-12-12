@@ -34,8 +34,9 @@ def collect_input(kind: str, now: datetime, data: Path | None = None, events: Pa
     for tab in config.TAB_KEYS:
         for r in tab_items(tab, hours=hours, limit=per_tab, now=now, data=data, events=events):
             n = len(refs) + 1
-            refs[n] = {"tab": tab, "title": r["title"], "url": r["url"], "source": r["source"]}
-            lines.append(f"[{n}] ({tab}) {r['title']} — {r['source']}")
+            desc = re.sub(r"\s+", " ", r.get("summary") or "").strip()[:140]
+            refs[n] = {"tab": tab, "title": r["title"], "url": r["url"], "source": r["source"], "summary": desc}
+            lines.append(f"[{n}] ({tab}) {r['title']} — {r['source']}" + (f" | 설명: {desc}" if desc else ""))
     return refs, lines
 
 
@@ -47,20 +48,25 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
            if kind == "morning" else "")
     rule_sig = ("- signals: ai 탭에서 3개. 새 능력 / 값이 크게 내림 / 규제·제도 변화 / 「다음에 이게 나오면 흐름이 맞다」로 쓸 수 있는 것.\n"
                 if kind == "morning" else "")
-    return f"""너는 바쁜 한국인 직장인을 위한 뉴스 브리핑 편집자다. 지금은 {when}(한국 시각), 만들 것은 「{name}」.
-아래는 기사 제목과 출처 목록이다(본문 없음). 트렌드와 정세를 알 수 있게 탭마다 정리하라.
+    return f"""너는 한 사람을 위한 뉴스 브리핑 편집자다. 지금은 {when}(한국 시각), 만들 것은 「{name}」.
+독자: 서울에 사는 공무원. 관심사는 서울 집값·전월세, 코인 투자, 공무원 일(교육·행정 제도), 일에 쓰는 AI 도구.
+아래는 기사 제목·출처·짧은 설명 목록이다(본문 없음). 탭마다 정리하라.
 
 규칙:
-- 쉬운 한국어 존댓말 아닌 평서문(「~했다」「~이다」). 한 줄 60자 안팎.
-- 제목 문장을 그대로 옮기지 말고 네 말로 새로 써라. 영어 제목도 한국어로 풀어 써라.
+- t(한 줄) = 누가 + 무엇을 했나 + 숫자나 날짜(목록에 있으면 꼭 넣어라). 60자 안팎, 평서문(「~했다」「~이다」).
+  꼴 예(내용은 쓰지 마라): 「A사가 11일 새 모델 B를 냈고 값은 절반이다」, 「C구 아파트 전셋값이 3주째 올랐다(D원 집계)」.
+  나쁜 예: 「AI 기술의 급격한 발전으로 보안의 중요성이 커지는 시점이다」 — 누가·무엇이 없는 뻔한 말.
+- 이런 말은 쓰지 마라: {', '.join(VAGUE)}. 번역투 「~가 제기된다/논의된다/강조된다」 대신 누가 무엇을 말했는지 그대로 써라.
+- s(펼치면 보이는 요약) = 2~3문장, 합쳐 150자 안팎, 평서문(「~했다」, 「~습니다」 금지). 제목·설명에 있는 사실만 네 말로. 설명 문장을 그대로 옮기지 마라.
+- 제목 문장을 그대로 옮기지 마라. 영어 제목도 한국어로 풀어 써라.
 - 목록에 없는 사실·숫자를 지어내지 마라. 줄마다 근거 기사 번호(r)를 1~3개 붙여라.
 - 탭(ai, estate, econ, edu, world)마다 {n_lines}줄. 같은 사건 기사는 한 줄로 묶어라. 광고·연예·사건사고는 빼라. 기사가 없는 탭은 빼라.
-- why: 그 탭이 왜 중요한지(나·내 돈·내 일과의 연결) 한 줄.
-{rule_sig}- one_line: 오늘 전체를 한 문장으로.
+- why: 그 탭 소식이 독자의 집·코인·공무원 일·AI 도구 중 하나를 실제로 어떻게 바꾸는지 한 줄(예: 「대출 한도가 줄면 전세 갈아타기가 어려워진다」). 닿는 근거가 없으면 "".
+{rule_sig}- one_line: 오늘 가장 큰 일 하나를 누가·무엇을로 한 문장.
 - JSON 하나만 답하라. 설명·코드 울타리 없이.
 
 꼴:
-{{"one_line": "…", "sections": [{{"tab": "ai", "lines": [{{"t": "…", "r": [1, 2]}}], "why": "…"}}], {extra} {sig} "end": true}}
+{{"one_line": "…", "sections": [{{"tab": "ai", "lines": [{{"t": "…", "s": "…", "r": [1, 2]}}], "why": "…"}}], {extra} {sig} "end": true}}
 
 목록:
 """ + "\n".join(lines)
@@ -75,6 +81,16 @@ def parse_json(text: str) -> dict | None:
     except ValueError:
         return None
     return v if isinstance(v, dict) else None
+
+
+# 뻔한 말·번역투 — 이 말이 든 줄은 버리고, 「왜 중요」·요약은 비운다(12-12 성현님: 누가·무엇을·숫자가 든 문장만)
+VAGUE = ("중요성이 커", "중요해지고", "중요성이 부각", "중요성이 강조", "급격한 발전", "시점이다", "제기된다", "논의된다",
+         "강조된다", "주목된다", "관심이 쏠", "귀추가", "눈길을 끈다", "필요성이 커", "패러다임", "가속화되고",
+         "새로운 국면", "간접 영향", "변화가 예상", "핵심 축", "핵심으로 자리", "자리 잡고 있다", "직결된다")
+
+
+def vague(s: str) -> bool:
+    return any(w in (s or "") for w in VAGUE)
 
 
 def _norm(s: str) -> str:
@@ -112,6 +128,7 @@ def link(n: int, refs: dict[int, dict]) -> dict:
 def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
     """모델 답을 검사해 화면 꼴로. (결과, 버린 줄 수)."""
     titles = [r["title"] for r in refs.values()]
+    descs = titles + [r.get("summary") or "" for r in refs.values()]
     dropped = 0
     sections = []
     by_tab: dict[str, dict] = {}
@@ -124,21 +141,24 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
                 dropped += 1
                 continue
             t, rs = str(ln.get("t") or "").strip(), _refs(ln.get("r"), refs)
-            if not (6 <= len(t) <= 200) or not rs or copied(t, titles):
+            if not (6 <= len(t) <= 200) or not rs or copied(t, titles) or vague(t):
                 dropped += 1
                 continue
+            summ = str(ln.get("s") or "").strip()[:300]
+            if vague(summ) or copied(summ, descs):
+                summ = ""
             links = {}
             for n in rs:                                 # 같은 언론사는 칩 하나(첫 기사로)
                 links.setdefault(refs[n]["source"], link(n, refs))
-            sec["lines"].append({"t": t, "links": list(links.values())})
+            sec["lines"].append({"t": t, "s": summ, "links": list(links.values())})
         why = str(s.get("why") or "").strip()[:200]
-        if why and not copied(why, titles):
+        if why and not copied(why, titles) and not vague(why):
             sec["why"] = why
     for tab in config.TAB_KEYS:
         if tab in by_tab and by_tab[tab]["lines"]:
             sections.append(by_tab[tab])
     out = {"one_line": str(v.get("one_line") or "").strip()[:200], "sections": sections}
-    if copied(out["one_line"], titles):
+    if copied(out["one_line"], titles) or vague(out["one_line"]):
         out["one_line"] = ""
     if kind == "weekly":
         out["next_watch"] = [str(x).strip()[:200] for x in (v.get("next_watch") or []) if str(x).strip()][:3]
@@ -149,7 +169,7 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
                 continue
             rs = _refs(s.get("ref"), refs)
             title = str(s.get("title") or "").strip()[:160]
-            if rs and title and not copied(title, titles):
+            if rs and title and not copied(title, titles) and not vague(title):
                 sigs.append({**link(rs[0], refs), "headline": refs[rs[0]]["title"], "title": title,   # title = 우리 말(원 제목은 headline)
                              "gist": str(s.get("gist") or "").strip()[:200]})
         out["signals"] = sigs[:3]
@@ -157,14 +177,14 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
 
 
 # ── 부르는 길 ─────────────────────────────────────────────────────────────
-def call_ask(text: str, timeout: float = 9000) -> tuple[str | None, dict, str]:
+def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리핑", max_tokens: int = 4000) -> tuple[str | None, dict, str]:
     """(답, 비용 정보, 실패 까닭). 상한·막힘이면 답 None."""
     with tempfile.TemporaryDirectory() as d:
         q, a = Path(d) / "q.txt", Path(d) / "a.txt"
         q.write_text(text, encoding="utf-8")
         cmd = [sys.executable.replace("pythonw.exe", "python.exe"), "-I", str(config.ASK), "--model", "haiku",
-               "--feature", "한숨에_브리핑", "--project", "news-feed", "--in", str(q), "--out", str(a),
-               "--max-tokens", "4000", "--no-think", "--batch"]
+               "--feature", feature, "--project", "news-feed", "--in", str(q), "--out", str(a),
+               "--max-tokens", str(max_tokens), "--no-think", "--batch"]
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -194,7 +214,7 @@ def titles_only(refs: dict[int, dict]) -> dict:
         ns = [n for n, r in refs.items() if r["tab"] == tab][:3]
         if ns:
             sections.append({"tab": tab, "name": TAB_NAME[tab], "why": "",
-                             "lines": [{"t": refs[n]["title"], "links": [link(n, refs)]} for n in ns]})
+                             "lines": [{"t": refs[n]["title"], "s": "", "links": [link(n, refs)]} for n in ns]})
     return {"one_line": "", "sections": sections}
 
 
@@ -284,3 +304,56 @@ def due(now: datetime, data: Path | None = None) -> list[str]:
                 and not has(k.date().isoformat(), kind, data):
             out.append(kind)
     return out
+
+
+# ── 영어 제목 → 짧은 우리말 제목(화면 목록용). 원 제목은 그대로 두고 따로 적어 둔다 ─────────
+def english(t: str) -> bool:
+    return not re.search("[가-힣]", t or "") and bool(re.search("[A-Za-z]{3}", t or ""))
+
+
+def ko_titles(data: Path | None = None) -> dict[str, str]:
+    try:
+        v = json.loads(((data or config.DATA) / "ko_titles.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+def translate(data: Path | None = None, events: Path | None = None, now: datetime | None = None,
+              ask=None, local=call_local, limit: int = 40) -> tuple[int, str]:
+    """최근 72시간 영어 제목 중 아직 안 옮긴 것을 한 번에 최대 limit개. (옮긴 수, 실패 까닭)."""
+    data = data or config.DATA
+    ask = ask or (lambda t: call_ask(t, feature="한숨에_제목", max_tokens=2500))
+    have = ko_titles(data)
+    todo: dict[str, str] = {}
+    for tab in config.TAB_KEYS:
+        for r in tab_items(tab, hours=72, limit=60, now=now, data=data, events=events):
+            if english(r["title"]) and r["id"] not in have:
+                todo.setdefault(r["id"], r["title"])
+    todo = dict(list(todo.items())[:limit])
+    if not todo:
+        return 0, ""
+    ids = list(todo)
+    text = ("다음 영어 기사 제목을 짧은 한국어 제목(40자 안팎)으로 옮겨라. 고유명사는 한국어 표기, 숫자·단위는 그대로. "
+            "덧붙이거나 과장하지 마라. JSON 하나만 답하라: {\"1\": \"…\", \"2\": \"…\"}\n\n"
+            + "\n".join(f"{i + 1}. {todo[k]}" for i, k in enumerate(ids)))
+    ans, _, why = ask(text)
+    v = parse_json(ans or "")
+    if not v:
+        ans, why2 = local(text)
+        v = parse_json(ans or "")
+        why = f"{why} / {why2}" if not v else ""
+    n = 0
+    for i, k in enumerate(ids):
+        ko = re.sub(r"\s+", " ", str((v or {}).get(str(i + 1)) or "")).strip()
+        if re.search("[가-힣]", ko) and 2 <= len(ko) <= 80:
+            have[k] = ko
+            n += 1
+    if n:
+        have = dict(list(have.items())[-3000:])
+        f = data / "ko_titles.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(have, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(f)
+    return n, why
