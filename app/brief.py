@@ -127,7 +127,10 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
             if not (6 <= len(t) <= 200) or not rs or copied(t, titles):
                 dropped += 1
                 continue
-            sec["lines"].append({"t": t, "links": [link(n, refs) for n in rs]})
+            links = {}
+            for n in rs:                                 # 같은 언론사는 칩 하나(첫 기사로)
+                links.setdefault(refs[n]["source"], link(n, refs))
+            sec["lines"].append({"t": t, "links": list(links.values())})
         why = str(s.get("why") or "").strip()[:200]
         if why and not copied(why, titles):
             sec["why"] = why

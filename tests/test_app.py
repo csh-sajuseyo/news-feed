@@ -102,6 +102,7 @@ def test_brief_haiku_checks_and_signals(env, tmp_path):
     assert b["made_by"] == "haiku" and b["usd"] == 0.001 and b["dropped"] == 2
     assert [s["tab"] for s in b["sections"]] == ["ai", "estate"]
     assert all(link["url"].startswith("https://") for s in b["sections"] for ln in s["lines"] for link in ln["links"])
+    assert all(len({k["source"] for k in ln["links"]}) == len(ln["links"]) for s in b["sections"] for ln in s["lines"])
     assert len(b["signals"]) == 1 and b["signals"][0]["title"] == "모델 값 인하가 이어진다"
     assert b["signals"][0]["headline"] != b["signals"][0]["title"]
     saved = json.loads((data / "briefs" / "2026-12-15-morning.json").read_text(encoding="utf-8"))
