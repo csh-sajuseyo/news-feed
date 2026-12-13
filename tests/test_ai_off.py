@@ -68,3 +68,11 @@ def test_ai_status_stalled():
     assert ai_status([old], now, True)["stalled"] is False            # 대기 소식 없으면 정상
     assert ai_status([new, {**old, "collected_at": "2026-12-13T10:00:00+00:00"}], now, True)["stalled"] is False
     assert ai_status([], now, False)["message"] == "판단 멈춤"        # 꺼져 있으면 항상 멈춤 표시
+
+
+def test_ai_status_brief_stalled():
+    from datetime import datetime, timezone
+    from news_feed.feed import ai_status
+    now = datetime(2026, 12, 14, 0, 0, tzinfo=timezone.utc)
+    assert ai_status([], now, True, "2026-12-12T05:21:46+00:00")["message"] == "브리핑 멈춤"
+    assert ai_status([], now, True, "2026-12-13T20:00:00+00:00")["stalled"] is False

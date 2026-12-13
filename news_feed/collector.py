@@ -15,6 +15,8 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from .brief import RESERVE_PER_BRIEF, Briefer, slot_due
+
+RESERVE_HAIKU_BRIEF = 0.02  # a Haiku briefing costs a cent or two; keeps 4 slots from eating the $0.30 cap
 from .budget import KST, DailyBudget
 from .classifier import Classifier, rule_tag
 from .feed import write_feed
@@ -120,8 +122,10 @@ class Collector:
             classifier = Classifier(key, cfg["model"], self.budget, cfg["base_url"])
         if not self.ai:  # NEWS_FEED_AI=off: no Claude call at all
             classifier = briefer = summarizer = weekly = None
-        elif not self.ai_plus:  # NEWS_AI_PLUS=off: classification only
-            briefer = summarizer = weekly = None
+        elif not self.ai_plus:  # NEWS_AI_PLUS=off: classification + the cheap Haiku briefing (no summaries/weekly)
+            summarizer = weekly = None
+            if briefer is None and key and self.brief_times:
+                briefer = Briefer(key, self.budget, data_dir, cfg["base_url"], cfg["model"])
         else:
             if briefer is None and key and self.brief_times:
                 briefer = Briefer(key, self.budget, data_dir, cfg["base_url"], cfg.get("brief_model", "claude-sonnet-5-5"))
@@ -165,7 +169,7 @@ class Collector:
             return 0.0
         k = now.astimezone(KST)
         left = sum(1 for s in self.brief_times if k.strftime("%H:%M") < s)
-        return left * RESERVE_PER_BRIEF
+        return left * (RESERVE_HAIKU_BRIEF if "haiku" in getattr(self.briefer, "model", "") else RESERVE_PER_BRIEF)
 
     def refresh_markets(self, force: bool = False) -> dict[str, str]:
         if not (force or time.monotonic() >= self._next_markets):

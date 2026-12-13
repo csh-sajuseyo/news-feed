@@ -74,14 +74,16 @@ def latest_weekly(data_dir: Path) -> dict | None:
 STALL_HOURS = 6  # 판단(분류)이 이만큼 멈추면 화면에 「판단 멈춤」
 
 
-def ai_status(rows: list[dict], now: datetime, ai_on: bool) -> dict:
+def ai_status(rows: list[dict], now: datetime, ai_on: bool, brief_at: str = "") -> dict:
     """판단 멈춤 표시용. 꺼져 있거나, 6시간 넘게 새 판단이 없는데 판단 못 받은 새 소식이 쌓이면 stalled."""
     cut = (now - timedelta(hours=STALL_HOURS)).isoformat(timespec="seconds")
     last = max((r.get("labelled_at") or r.get("collected_at") or "" for r in rows if r.get("classified")), default="")
     waiting = any(not r.get("classified") and r.get("source") != "Upbit" and (r.get("collected_at") or "") >= cut for r in rows)
     stalled = (not ai_on) or (last < cut and waiting)
-    return {"on": ai_on, "last_label_at": last or None, "stalled": stalled,
-            "message": "판단 멈춤" if stalled else ""}
+    # 브리핑은 6시간마다: 13시간 넘게 새 것이 없으면 멈춘 것 (12-12 14:21에서 이틀 멈춘 일)
+    brief_old = ai_on and bool(brief_at) and brief_at < (now - timedelta(hours=13)).isoformat(timespec="seconds")
+    return {"on": ai_on, "last_label_at": last or None, "stalled": stalled or brief_old,
+            "message": "판단 멈춤" if stalled else "브리핑 멈춤" if brief_old else ""}
 
 
 def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], sources: dict[str, str],
@@ -126,7 +128,7 @@ def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], so
                    "body_summaries": sum(1 for i in items if i["body_summary"])},
         "items": items,
         "sources": sources,
-        "ai_status": ai_status(rows, now, ai_on),
+        "ai_status": ai_status(rows, now, ai_on, (briefs[-1] or {}).get("created_at", "") if briefs else ""),
         "summary_status": summary_status,
         "ai_plus": ai_plus or {"on": False},
         "weekly": latest_weekly(data_dir),

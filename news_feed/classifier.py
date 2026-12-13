@@ -47,6 +47,20 @@ def rule_tag(title: str) -> str:
     return "NONE"
 
 
+_POS = re.compile(r"호재|호조|우호|개선|긍정")
+_NEG = re.compile(r"악재|부담|압박|약세|악화|부정")
+
+
+def align_direction(direction: str, impact: str) -> str:
+    """Make direction follow the Korean impact sentence when it clearly says one way (12-14: 「간접 호재」 labelled bearish)."""
+    pos, neg = bool(_POS.search(impact)), bool(_NEG.search(impact))
+    if pos and not neg and direction == "bearish":
+        return "bullish"
+    if neg and not pos and direction == "bullish":
+        return "bearish"
+    return direction
+
+
 SYSTEM_PROMPT = """You classify headlines for a crypto trader who also follows the world economy.
 Items are crypto news, exchange notices (Upbit, Binance), central-bank press releases (Fed, ECB, BOJ, BOK),
 US statistics releases (BLS, BEA) and general economic news. For each item return:
@@ -61,6 +75,8 @@ US statistics releases (BLS, BEA) and general economic news. For each item retur
   equities (stock indexes, big-tech earnings, equity market moves); macro (other economy: GDP, growth, oil, fiscal, banking stress);
   other (anything else).
 - direction: likely short-term price effect on the named coins (or the overall crypto market if none): bullish, bearish or neutral.
+  It must agree with crypto_impact: a positive effect (호재, 심리 개선) is bullish, a negative one (부담, 악재) is bearish, else neutral.
+  A falling oil price or a falling headline number is not bearish by itself; judge the effect on crypto.
 - importance: integer 1-5. 5 = market-moving now (major exchange hack, FOMC/CPI/jobs surprise, BTC ETF decision, war escalation,
   top-10 coin delisting); 4 = strong effect (major-exchange listing/delisting, large hack, central-bank decision in line with
   expectations, key data release); 3 = notable; 2 = minor (routine speeches, small data); 1 = noise (opinion, price recap,
@@ -146,6 +162,7 @@ class Classifier:
             ev["coins"] = sorted({c.strip().upper() for c in ev["coins"] if c.strip()})
             ev["why"] = (ev.get("why") or "").strip()
             ev["crypto_impact"] = (ev.get("crypto_impact") or "").strip()
+            ev["direction"] = align_direction(ev["direction"], ev["crypto_impact"])
             out[ev.pop("id")] = ev
         return out, cost
 

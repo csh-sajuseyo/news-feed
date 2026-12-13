@@ -98,9 +98,10 @@ def test_ai_plus_off_means_classification_only(tmp_path):
     assert c["ai_plus"] is False and c["summary_cap"] == 0.30
     col = Collector({**c, "brief_times": ["08:20"]}, data_dir=tmp_path, fetcher=FakeFetcher([]), macro=False)
     assert col.classifier is not None
-    assert col.summarizer is None and col.briefer is None and col.weekly is None and col.reader is None
+    assert col.summarizer is None and col.weekly is None and col.reader is None
+    assert col.briefer is not None and col.briefer.model == c["model"]  # briefing stays on, cheap Haiku
     out = col.run_once()
-    assert out["summarize"] is None and out["brief"] is None and out["weekly"] is None
+    assert out["summarize"] is None and out["weekly"] is None
     f = json.loads((tmp_path / "feed.json").read_text(encoding="utf-8"))
     assert f["summary_status"] == "off" and f["ai_plus"]["on"] is False
     on = load_config(tmp_path / "missing.env")
@@ -213,3 +214,10 @@ def test_weekly_format_rules():
     assert weekly_problems({"lines": [{"text": "a", "refs": []}] * 4, "next_week": []}, "") == ["lines 4 != 5"]
     q = clean_weekly({"lines": [{"text": "그는 “좋다”고 말함", "refs": []}], "next_week": []}, {}, "")
     assert "“" not in q["lines"][0]["text"]
+
+
+def test_align_direction_follows_impact_sentence():
+    from news_feed.classifier import align_direction
+    assert align_direction("bearish", "지정학 완화로 심리 개선, 유가 하락은 간접 호재") == "bullish"
+    assert align_direction("bullish", "달러 강세로 위험자산에 부담") == "bearish"
+    assert align_direction("bearish", "호재지만 단기 부담") == "bearish"  # both words: leave as is
