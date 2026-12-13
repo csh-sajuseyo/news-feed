@@ -203,7 +203,7 @@ class Collector:
         todo = [r for r in load_events(self.data_dir, 3000)
                 if not r.get("classified") and r.get("id") not in self._relabel_tried
                 and (r.get("published_at") or r.get("collected_at") or "") >= since]
-        todo = todo[-RELABEL_PER_POLL:]
+        todo = sorted(todo[::-1], key=lambda r: rule_tag(r.get("title") or "") == "NONE")[:RELABEL_PER_POLL]  # 중요한 말 먼저, 그다음 최신
         if not todo:
             return None
         items = [RawItem(source=r.get("source") or "", kind=r.get("source_kind") or "rss", title=r.get("title") or "",
@@ -357,6 +357,7 @@ class Collector:
             ai, cost, stop = {}, 0.0, "ai off" if not self.ai else "no api key"
         else:
             self.classifier.reserve = self._reserve(now)
+            uniq.sort(key=lambda it: rule_tag(it.title) == "NONE")  # 상한에 닿아도 중요한 것부터 판단
             ai, cost, stop = self.classifier.classify(uniq)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         with self.events_path.open("a", encoding="utf-8") as fh:
@@ -395,7 +396,7 @@ class Collector:
         weekly = self.maybe_weekly(now)
         self.status = {**self.status, **status, **slow}
         try:
-            write_feed(self.data_dir, self.markets, self.calendar, self.status, now, brief=self.ai,
+            write_feed(self.data_dir, self.markets, self.calendar, self.status, now, brief=self.ai, ai_on=self.classifier is not None,
                        summary_status=self.summary_status if self.summarizer else "off",
                        ai_plus={"on": self.ai_plus, **(self.shared.status() if self.shared else {})})
             feed = "ok"

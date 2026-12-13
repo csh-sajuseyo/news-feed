@@ -56,3 +56,15 @@ def test_collect_only_named_sources():
     f.jobs = lambda: [("A", lambda: called.append("A") or []), ("Upbit", lambda: called.append("U") or [])]
     _, status = f.collect({"Upbit"})
     assert called == ["U"] and list(status) == ["Upbit"]
+
+
+def test_ai_status_stalled():
+    from datetime import datetime, timezone
+    from news_feed.feed import ai_status
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+    old = {"classified": True, "collected_at": "2026-12-13T03:00:00+00:00"}
+    new = {"classified": False, "source": "CoinDesk", "collected_at": "2026-12-13T11:00:00+00:00"}
+    assert ai_status([old, new], now, True)["stalled"] is True       # 6시간 넘게 판단 없음 + 대기 소식
+    assert ai_status([old], now, True)["stalled"] is False            # 대기 소식 없으면 정상
+    assert ai_status([new, {**old, "collected_at": "2026-12-13T10:00:00+00:00"}], now, True)["stalled"] is False
+    assert ai_status([], now, False)["message"] == "판단 멈춤"        # 꺼져 있으면 항상 멈춤 표시

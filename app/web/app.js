@@ -177,7 +177,8 @@ async function showTab(tab) {
 
 function stale() {
   const s = $('#stale');
-  s.hidden = !OFFLINE;
+  s.hidden = !OFFLINE && !META.ai_stalled;
+  if (!OFFLINE && META.ai_stalled) s.replaceChildren(el('span', {}, el('strong', { text: '판단 멈춤' }), ' · 뉴스 영향 판단이 6시간 넘게 멈췄어요'));
   if (OFFLINE) s.replaceChildren(el('span', {}, el('strong', { text: '오프라인' }), ` · ${md(OFFLINE)} ${hm(OFFLINE.toISOString())}에 저장한 판`), el('span', { text: '원문은 연결되면 열려요' }));
 }
 

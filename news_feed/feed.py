@@ -71,9 +71,22 @@ def latest_weekly(data_dir: Path) -> dict | None:
     return None
 
 
+STALL_HOURS = 6  # 판단(분류)이 이만큼 멈추면 화면에 「판단 멈춤」
+
+
+def ai_status(rows: list[dict], now: datetime, ai_on: bool) -> dict:
+    """판단 멈춤 표시용. 꺼져 있거나, 6시간 넘게 새 판단이 없는데 판단 못 받은 새 소식이 쌓이면 stalled."""
+    cut = (now - timedelta(hours=STALL_HOURS)).isoformat(timespec="seconds")
+    last = max((r.get("labelled_at") or r.get("collected_at") or "" for r in rows if r.get("classified")), default="")
+    waiting = any(not r.get("classified") and r.get("source") != "Upbit" and (r.get("collected_at") or "") >= cut for r in rows)
+    stalled = (not ai_on) or (last < cut and waiting)
+    return {"on": ai_on, "last_label_at": last or None, "stalled": stalled,
+            "message": "판단 멈춤" if stalled else ""}
+
+
 def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], sources: dict[str, str],
                now: datetime | None = None, summary_status: str = "off", ai_plus: dict | None = None,
-               brief: bool = True) -> dict:
+               brief: bool = True, ai_on: bool = True) -> dict:
     now = now or datetime.now(timezone.utc)
     rows = load_events(data_dir, 3000)
     rows.sort(key=lambda r: r.get("published_at") or r.get("collected_at") or "", reverse=True)
@@ -113,6 +126,7 @@ def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], so
                    "body_summaries": sum(1 for i in items if i["body_summary"])},
         "items": items,
         "sources": sources,
+        "ai_status": ai_status(rows, now, ai_on),
         "summary_status": summary_status,
         "ai_plus": ai_plus or {"on": False},
         "weekly": latest_weekly(data_dir),

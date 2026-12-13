@@ -58,8 +58,12 @@ def meta() -> dict:
         ev = datetime.fromtimestamp(config.EVENTS.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
     except OSError:
         ev = None
+    try:  # 뉴스 판단(분류)이 멈췄는지: 수집기가 feed.json에 적는다
+        stalled = bool(json.loads((config.ROOT / "data" / "feed.json").read_text(encoding="utf-8")).get("ai_status", {}).get("stalled"))
+    except (OSError, ValueError):
+        stalled = False
     return {"name": config.APP_NAME, "ver": config.VER, "tabs": [{"key": k, "name": n} for k, n in config.TABS],
-            "gathered_at": gather.last_gather(), "events_at": ev}
+            "gathered_at": gather.last_gather(), "events_at": ev, "ai_stalled": stalled}
 
 
 def tab_view(tab: str) -> dict:
