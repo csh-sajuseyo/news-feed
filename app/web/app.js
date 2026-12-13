@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v3';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v4';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -9,6 +9,8 @@ let BRIEFS = {};
 let OFFLINE = null;          // 서비스 워커가 담아 둔 자료를 쓰면 그 저장 시각(Date)
 let KIND = '', KEY = '';     // 지금 보는 판과 그 이름표(「2026-12-13-morning」)
 let uid = 0;
+// 시안 A 카드형(기본) · B 색 띠형(?look=b) — 12-13 성현님이 고르면 하나만 남긴다
+document.documentElement.dataset.look = new URLSearchParams(location.search).get('look') === 'b' ? 'b' : 'a';
 { // 다크 모드: 기기 설정을 따른다(CSP가 인라인 스크립트를 막아 여기서)
   const m = matchMedia('(prefers-color-scheme: dark)');
   const t = () => { document.documentElement.dataset.theme = m.matches ? 'dark' : 'light'; document.querySelector('meta[name=theme-color]').content = m.matches ? '#121316' : '#FAFAF7'; };
@@ -62,6 +64,8 @@ function srcText(links) {
   return n.slice(0, 1).join('') + (n.length > 1 ? ` 외 ${n.length - 1}` : '');
 }
 const origWord = () => (OFFLINE ? '원문(연결되면 열려요)' : '원문 ›');
+const keyOf = (name) => (META.tabs.find((t) => t.name === name) || {}).key || null;   // 분야 색(style.css [data-k])
+const head = (title, meta) => el('div', { class: 'section-head' }, el('h2', { class: 't-head sec-title', text: title }), meta ? el('span', { class: 't-meta', text: meta }) : null);
 
 // 목록 줄 하나. 요약이 있거나 기사가 여럿이면 제목 줄이 펼치기 버튼, 아니면 줄 전체가 원문 링크.
 function row(title, links, more, mark) {
@@ -77,8 +81,8 @@ function row(title, links, more, mark) {
   }
   const id = `m${++uid}`;
   li.append(el('button', { class: 'row-btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': id },
-    el('span', {}, el('span', { class: 'row-title', text: title }), meta), chev()),
-  el('div', { class: 'more', id, hidden: '' }, more ? el('p', { class: 't-read', text: more }) : null,
+    el('span', {}, el('span', { class: 'row-title', text: title }), more && more.trim() ? el('span', { class: 'row-lead', text: more }) : null, meta), chev()),
+  el('div', { class: 'more', id, hidden: '' },
     el('ul', {}, ...links.map((k) => el('li', {}, el('a', { class: 'orig', href: safe(k.url), target: '_blank', rel: 'noopener' },
       el('span', { text: k.title || k.source }), el('span', { class: 't-meta', text: `${k.source} · ${origWord()}` })))))));
   return li;
@@ -110,15 +114,14 @@ function showTop() {
         el('a', { href: safe(it.links[0] && it.links[0].url), target: '_blank', rel: 'noopener', text: origWord() })));
     return li;
   }));
-  top.replaceChildren(el('section', { class: 'section' }, el('h2', { class: 't-head', text: '세 가지 핵심 소식' }), ol));
+  top.replaceChildren(el('section', { class: 'section top3' }, el('h2', { class: 't-head sec-title', text: '세 가지 핵심 소식' }), ol));
   // 지난 판과 달라진 것: 지난 판에 없던 기사로 만든 줄
   const p = prevOf(b);
   if (p) {
     const before = new Set(p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))));
     const fresh = b.sections.flatMap((s) => s.lines.filter((l) => !urlsOf(l.links).some((u) => before.has(u))).map((l) => ({ ...l, tab: s.name })));
     top.append(el('section', { class: 'section changes' },
-      el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: '지난 판과 달라진 것' }),
-        el('span', { class: 't-meta', text: `${kindName(p.kind)} 판 ${hm(p.made_at)}과 비교` })),
+      head('지난 판과 달라진 것', `${kindName(p.kind)} 판 ${hm(p.made_at)}과 비교`),
       fresh.length ? el('ul', { class: 'rows' }, ...fresh.slice(0, 5).map((l) => el('li', { class: 'row' },
         el('a', { class: 'row-link', href: safe(l.links[0] && l.links[0].url), target: '_blank', rel: 'noopener' },
           el('span', { class: 'row-title', text: l.t }), el('span', { class: 'row-meta' }, el('span', { class: 'read-mark', text: '새' }), ` · ${l.tab} · ${srcText(l.links)}`)))))
@@ -138,12 +141,12 @@ function showBrief() {
   const p = prevOf(b);
   const before = new Set(p ? p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))) : []);
   const mark = (links) => { const u = urlsOf(links); return seenBefore(u) ? '이미 봄' : p && !u.some((x) => before.has(x)) ? '새' : ''; };
-  v.replaceChildren(...b.sections.map((s) => el('section', { class: 'section' },
-    el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: s.name }), el('span', { class: 't-meta', text: `${s.lines.length}건` })),
+  v.replaceChildren(...b.sections.map((s) => el('section', { class: 'section', 'data-k': keyOf(s.name) },
+    head(s.name, `${s.lines.length}건`),
     el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, mark(l.links)))))));
-  if (b.signals && b.signals.length) v.append(el('section', { class: 'section' }, el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: '기술 신호' }), el('span', { class: 't-meta', text: '한톨에로 보냄' })),
+  if (b.signals && b.signals.length) v.append(el('section', { class: 'section' }, head('기술 신호', '한톨에로 보냄'),
     el('ul', { class: 'rows' }, ...b.signals.map((s) => row(s.title, [{ source: s.source, url: s.url, title: s.headline || s.title }], s.gist, mark([{ url: s.url }]))))));
-  if (b.next_watch && b.next_watch.length) v.append(el('section', { class: 'section' }, el('h2', { class: 't-head', text: '다음 주 볼 신호' }),
+  if (b.next_watch && b.next_watch.length) v.append(el('section', { class: 'section' }, head('다음 주 볼 신호'),
     el('ul', { class: 'rows' }, ...b.next_watch.map((t) => el('li', { class: 'row', text: t })))));
   const by = b.made_by === 'haiku' ? 'AI 요약' : b.made_by === '제목만' ? '요약 없이 제목만' : `AI 요약(${b.made_by})`;
   v.append(endcap('오늘 주요 소식을 다 확인했어요',
@@ -157,17 +160,16 @@ async function showTab(tab) {
   let d;
   try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(el('p', { class: 'empty', text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' })); return; }
   stale();
-  v.replaceChildren(...d.briefs.map((s) => el('section', { class: 'section' },
-    el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: `${name} · ${kindName(s.kind)} 판 정리` }), el('span', { class: 't-meta', text: hm(s.made_at) })),
+  v.replaceChildren(...d.briefs.map((s) => el('section', { class: 'section', 'data-k': tab },
+    head(`${name} · ${kindName(s.kind)} 판 정리`, hm(s.made_at)),
     el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, seenBefore(urlsOf(l.links)) ? '이미 봄' : ''))))));
   const fresh = (r) => LAST && new Date(r.published_at) > LAST && !SEEN[r.url];
-  v.append(el('section', { class: 'section' },
-    el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: '최신 제목' }), el('span', { class: 't-meta', text: `${d.items.length}건` })),
+  v.append(el('section', { class: 'section', 'data-k': tab },
+    head('최신 제목', `${d.items.length}건`),
     d.items.length ? el('ul', { class: 'rows' }, ...d.items.map((r) => {
       const meta = `${r.source} · ${when(r.published_at)}`;
       const li = row(r.ko || r.title, [{ source: meta, url: r.url, title: r.title }], r.ko ? ' ' : '', fresh(r) ? '새' : SEEN[r.url] ? '이미 봄' : '');
-      if (r.ko) li.querySelector('.more p').remove();   // 영어 제목: 펼치면 원 제목과 원문 링크만
-      return li;
+      return li;   // 영어 제목: 펼치면 원 제목과 원문 링크만
     })) : el('p', { class: 'empty', text: '최근 3일 안 기사가 없어요.' })));
   v.append(endcap(`여기까지 최근 3일 ${name} 소식이에요`, '브리핑 탭에서 오늘 판을 볼 수 있어요'));
 }
@@ -182,6 +184,7 @@ function route() {
   const h = location.hash.slice(1);
   const tab = META.tabs.some((t) => t.key === h) ? h : 'brief';
   document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.k === tab)));
+  $('#top').hidden = tab !== 'brief';   // 핵심 소식은 브리핑 탭에만(탭은 위에 한 번)
   if (tab === 'brief') showBrief(); else showTab(tab);
   const t = $('#tabs');
   if (window.scrollY > t.offsetTop) window.scrollTo(0, t.offsetTop);
