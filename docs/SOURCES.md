@@ -31,6 +31,29 @@ Not used: Reuters (no public RSS any more), Bloomberg/WSJ/FT (paywall), Investin
 
 We store only the headline, a short description (≤ 240 chars) and the link — never the full article.
 
+## 한숨에 앱 출처 (`app/config.py` APP_FEEDS, 15분마다) — 2026-12-13 점검
+
+넣는 기준은 위 AI-crawler rule 그대로: 공식 RSS, robots.txt가 ClaudeBot·anthropic-ai·GPTBot·CCBot·Google-Extended 중 하나라도 막으면 안 씀.
+남기는 것은 제목·링크·설명(240자)뿐. 경제·코인 탭은 위 수집기 기록(Newsis·Hankyung·Edaily·코인 RSS)도 읽는다.
+목록은 같은 사건을 한 줄로 묶고(다른 언론은 펼치면 링크, 「언론 n곳」), 한 출처는 한 목록의 30%까지(`app/gather.py`).
+
+| 분야 | 쓰는 곳 (성향 메모) |
+|---|---|
+| 종합·방송 | 동아일보 경제·국제·IT (보수), SBS 경제·국제 (지상파) |
+| 경제 | 파이낸셜뉴스, 머니투데이 증권(EUC-KR), 한국경제·뉴시스·이데일리(수집기) |
+| 부동산 | 한국경제·이데일리·파이낸셜뉴스·이투데이 부동산, 하우징헤럴드, 한국주택경제 |
+| IT·AI | AI타임스, ZDNet Korea, 전자신문, 한국경제 IT, 테크M, 바이라인네트워크, 과기정통부 |
+| 교육 | 교육플러스, 베리타스알파, 한국교육신문(교총) |
+| 코인 | 토큰포스트, 디지털애셋 (+ CoinDesk·Cointelegraph·Decrypt·업비트 공지는 수집기) |
+
+안 됨 (이유):
+- robots.txt가 AI 봇 여럿을 막음: 연합뉴스, 한겨레(+403), 경향신문, 한국일보, 매일경제, 서울경제, 아시아경제, 국민일보, KBS, MBC, 블록미디어, 대학저널.
+- robots.txt가 GPTBot만 막음(ClaudeBot은 허용): 조선일보, 오마이뉴스, 헤럴드경제, 에듀프레스, 블로터, 아주경제, 문화일보, 에듀동아 — 규칙상 안 씀(성현님이 「Claude만 허용이면 됨」으로 바꾸면 넣을 수 있음).
+- RSS 없음·깨짐: 중앙일보(rss.joins.com 접속 안 됨), 뉴스1·머니S(RSS 주소 없음), 서울신문·뉴스핌 경제·정책브리핑·디지털타임스(404), 노컷뉴스(날짜 꼴이 깨짐), JTBC(500), 코인니스(RSS 아님), 코인데스크코리아(11-23 뒤로 새 글 없음).
+- 이투데이·세계일보·머니투데이 전체 피드는 연예·날씨가 섞여 분야 피드만 씀.
+- 이데일리 「0건」(12-13): 고장 아님. 이데일리 RSS 서버가 금요일 17:39 뒤로 주말 내내 갱신을 멈춤(lastBuildDate 그대로) → feed.json 최신 200줄에서 밀려남. 평일엔 들어옴(11-28~12-11 551건).
+- 한국 CMS 피드 날짜 「2026-12-13 18:20:22」(시간대 없음)는 KST로 읽는다. 전엔 UTC로 읽어 9시간 뒤에야 목록에 보였음(AI타임스·교육플러스·베리타스알파).
+
 ## Economic calendar (every 6 hours)
 
 | what | source | why |

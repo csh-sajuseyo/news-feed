@@ -14,7 +14,7 @@ import html
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 
@@ -31,6 +31,10 @@ class Feed:
     group: str          # "crypto" | "macro"  (exchange notices are their own group)
     reliability: float
     lang: str = "en"
+    country: str = ""   # "kr" | "us" ... (한숨에 출처 목록에서 씀)
+    lean: str = ""      # 성향 메모(있으면)
+
+KST = timezone(timedelta(hours=9))
 
 
 RSS_FEEDS: tuple[Feed, ...] = (
@@ -97,7 +101,7 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def _parse_date(value: str) -> str | None:
+def _parse_date(value: str, naive_tz: timezone = timezone.utc) -> str | None:
     value = (value or "").strip()
     if not value:
         return None
@@ -106,7 +110,9 @@ def _parse_date(value: str) -> str | None:
     except (TypeError, ValueError, IndexError):
         pass
     try:
-        return _iso(datetime.fromisoformat(value.replace("Z", "+00:00")))
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        # Korean CMS feeds write "2026-12-13 18:20:22" with no zone: that is KST, not UTC (was shown 9 h in the future)
+        return _iso(dt if dt.tzinfo else dt.replace(tzinfo=naive_tz))
     except ValueError:
         return None
 
@@ -120,10 +126,16 @@ def clean_text(value: str | None, limit: int = 240) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def parse_feed(xml_text: str | bytes, source: str, reliability: float, group: str = "crypto") -> list[RawItem]:
+def parse_feed(xml_text: str | bytes, source: str, reliability: float, group: str = "crypto",
+               naive_tz: timezone = timezone.utc) -> list[RawItem]:
     """RSS 2.0, Atom and RSS 1.0 (RDF)."""
     if isinstance(xml_text, bytes):
-        root = ET.fromstring(xml_text.lstrip(b"\xef\xbb\xbf \r\n\t"))
+        xml_text = xml_text.lstrip(b"\xef\xbb\xbf \r\n\t")
+        enc = re.match(rb"<\?xml[^>]*encoding=[\"']([\w-]+)", xml_text)
+        if enc and enc.group(1).lower() in (b"euc-kr", b"cp949", b"ks_c_5601-1987"):  # expat has no multi-byte codecs (머니투데이)
+            xml_text = re.sub(r"^<\?xml[^>]*\?>", "", xml_text.decode("cp949", errors="replace"))
+    if isinstance(xml_text, bytes):
+        root = ET.fromstring(xml_text)
     else:
         root = ET.fromstring(xml_text.lstrip("\ufeff \r\n\t"))
 
@@ -138,7 +150,7 @@ def parse_feed(xml_text: str | bytes, source: str, reliability: float, group: st
 
     def _mk(title, url, date, desc):
         return RawItem(source=source, kind="rss", title=clean_text(title, 300), url=(url or "").strip(),
-                       published_at=_parse_date(date or ""), reliability=reliability,
+                       published_at=_parse_date(date or "", naive_tz), reliability=reliability,
                        group=group, summary=clean_text(desc))
 
     rows: list[RawItem] = []
@@ -197,7 +209,8 @@ class Fetcher:
 
     def rss(self, feed: Feed) -> list[RawItem]:
         r = self.get(feed.url)
-        return parse_feed(r.content, feed.name, feed.reliability, feed.group)  # bytes: XML decl decides encoding
+        tz = KST if feed.lang == "ko" else timezone.utc
+        return parse_feed(r.content, feed.name, feed.reliability, feed.group, tz)  # bytes: XML decl decides encoding
 
     def upbit(self) -> list[RawItem]:
         r = self.get(UPBIT_URL, headers={"Accept": "application/json"},

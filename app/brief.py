@@ -36,7 +36,8 @@ def collect_input(kind: str, now: datetime, data: Path | None = None, events: Pa
             n = len(refs) + 1
             desc = re.sub(r"\s+", " ", r.get("summary") or "").strip()[:140]
             refs[n] = {"tab": tab, "title": r["title"], "url": r["url"], "source": r["source"], "summary": desc}
-            lines.append(f"[{n}] ({tab}) {r['title']} — {r['source']}" + (f" | 설명: {desc}" if desc else ""))
+            more = f" 외 {len(r['others'])}곳" if r.get("others") else ""     # 여러 언론이 쓴 사건 = 더 큰 소식
+            lines.append(f"[{n}] ({tab}) {r['title']} — {r['source']}{more}" + (f" | 설명: {desc}" if desc else ""))
     return refs, lines
 
 
@@ -65,6 +66,7 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
 - 탭은 괄호 표시보다 내용으로 정하라: ai는 AI 모델·도구·AI 규제만, 관세·무역·금융은 econ, 외교·전쟁·정상회담은 world.
 - world 기사가 있으면 world 탭을 꼭 만들어라(3줄 이상).
 - 독자와 닿지 않는 해외 지역 제도·여론조사·인물 순위는 빼라. s는 되도록 채우고, 외국 이름은 원문 표기대로 옮겨라(Bamboo → 밤부).
+- 「외 n곳」은 다른 언론 n곳도 쓴 사건이다. 여러 언론이 쓴 사건을 먼저 보고, 한 탭이 한 출처 기사로만 채워지지 않게 여러 출처에서 골라라.
 - top3: 오늘 가장 중요한 소식 세 개(서로 다른 사건). 직역 투는 쓰지 마라: {', '.join(m for m, _ in BANNED)}. title = 25자 안 짧은 제목(누가 무엇을), body = 1~2문장 평서문: 무슨 일인지 + 누구에게 어떻게 닿는지(집·코인·공무원 일·AI 도구, 독자가 할 일이 있으면 그것까지). 국내 금융·보안 사고를 먼저 본다.
 {rule_sig}- one_line: 독자의 집·코인·공무원 일·AI 도구에 가장 직접 닿는 새 사건 하나를 누가·무엇을로 한 문장. 국내 금융·보안 사고를 먼저 본다.
 - JSON 하나만 답하라. 설명·코드 울타리 없이.

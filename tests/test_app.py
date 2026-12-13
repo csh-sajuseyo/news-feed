@@ -331,3 +331,25 @@ def test_style_from_shared_json(env, tmp_path, monkeypatch):
            {"title": "가계부채 점검", "body": "금융위가 13일 대출 규제를 손볼 필요가 있다고 했다.", "r": [n]}]
     out, dropped = brief.clean({"sections": [], "top3": top}, refs, "evening")
     assert [t["title"] for t in out["top3"]] == ["한은 기준금리 동결"] and dropped == 2
+
+
+def test_same_event_grouped_and_one_source_capped(tmp_path):
+    def put(rows):
+        (tmp_path / "items.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    t = lambda h: (NOW - timedelta(hours=h)).isoformat(timespec="seconds")
+    ev = tmp_path / "none.jsonl"
+    gather._events_cache["path"] = None
+    put([{"id": "a", "tab": "world", "source": "SBS 국제", "title": "[속보] 트럼프, G20서 시진핑과 15일 만찬…별도 발표 없을 듯", "url": "https://a", "published_at": t(1)},
+         {"id": "b", "tab": "world", "source": "동아일보 국제", "title": "트럼프, G20서 시진핑과 '또' 회담…별도 발표 없을 듯", "url": "https://b", "published_at": t(2)},
+         {"id": "c", "tab": "world", "source": "SBS 국제", "title": "트럼프 G20서 시진핑과 만찬, 발표는 없을 듯", "url": "https://c", "published_at": t(3)},
+         {"id": "d", "tab": "world", "source": "동아일보 국제", "title": "세르비아 폭약 공장 폭발 1300여명 부상", "url": "https://d", "published_at": t(4)},
+         {"id": "e", "tab": "world", "source": "Bitcoin", "title": "Bitcoin rebounds toward $48,000 as it closes", "url": "https://e", "published_at": t(5)},
+         {"id": "f", "tab": "world", "source": "Bitcoin2", "title": "Bitcoin eyes $45K as oil tumbles, tech stocks", "url": "https://f", "published_at": t(6)}])
+    rows = gather.tab_items("world", now=NOW, data=tmp_path, events=ev)
+    assert [r["id"] for r in rows] == ["a", "d", "e", "f"]                 # 같은 사건 하나로, 영어 낱말 하나 겹침은 안 묶음
+    assert rows[0]["others"] == [{"source": "동아일보 국제", "title": "트럼프, G20서 시진핑과 '또' 회담…별도 발표 없을 듯", "url": "https://b"}]
+    put([{"id": f"n{i}", "tab": "econ", "source": "Newsis", "title": "".join(chr(0xAC00 + i * 50 + k) for k in range(6)), "url": f"https://n/{i}", "published_at": t(i * 0.1)} for i in range(20)]
+        + [{"id": f"m{i}", "tab": "econ", "source": f"M{i % 3}", "title": "".join(chr(0xB000 + i * 50 + k) for k in range(6)), "url": f"https://m/{i}", "published_at": t(3 + i)} for i in range(6)])
+    rows = gather.tab_items("econ", now=NOW, data=tmp_path, events=ev, limit=10)
+    assert sum(r["source"] == "Newsis" for r in rows) == 4 and len(rows) == 10    # 한 출처는 30%까지, 빈자리는 넘친 줄로 채움
+    assert [r["published_at"] for r in rows] == sorted((r["published_at"] for r in rows), reverse=True)

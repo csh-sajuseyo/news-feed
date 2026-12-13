@@ -7,7 +7,7 @@ from news_feed.sources import Feed
 
 APP_NAME = "한숨에"            # 가칭 — 성현님이 바꾸면 이 줄만 고친다(화면 제목·홈 화면 이름·알림 모두 여기서 읽음)
 APP_SHORT = "한숨에"
-VER = "v4"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
+VER = "v5"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
 PORT = 18774
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,25 +26,42 @@ TABS = (   # (키, 화면 이름)
 )
 TAB_KEYS = tuple(k for k, _ in TABS)
 
-# 앱이 따로 모으는 출처(12-12 점검: robots.txt가 AI 봇을 막지 않고, 공식 RSS/Atom). group 칸에 탭 키를 쓴다.
+# 앱이 따로 모으는 출처. group 칸에 탭 키를 쓴다. 넣는 기준(12-12·12-13 점검, docs/SOURCES.md):
+# 공식 RSS/Atom이고 robots.txt가 AI 봇(ClaudeBot·anthropic-ai·GPTBot·CCBot·Google-Extended)을 막지 않을 것. 제목·링크·설명만 남김.
 APP_FEEDS: tuple[Feed, ...] = (
-    Feed("Simon Willison", "https://simonwillison.net/atom/everything/", "ai", 0.9),
-    Feed("Hacker News", "https://hnrss.org/frontpage?points=200", "ai", 0.8),
-    Feed("OpenAI", "https://openai.com/news/rss.xml", "ai", 1.0),
-    Feed("Google DeepMind", "https://deepmind.google/blog/rss.xml", "ai", 1.0),
-    Feed("Google AI", "https://blog.google/technology/ai/rss/", "ai", 1.0),
-    Feed("Hugging Face", "https://huggingface.co/blog/feed.xml", "ai", 0.9),
-    Feed("Claude Code", "https://github.com/anthropics/claude-code/releases.atom", "ai", 1.0),
-    Feed("과기정통부", "https://www.msit.go.kr/user/rss/rss.do?bbsSeqNo=94", "ai", 1.0, "ko"),
-    Feed("AI타임스", "https://www.aitimes.com/rss/allArticle.xml", "ai", 0.8, "ko"),
-    Feed("ZDNet Korea", "https://feeds.feedburner.com/zdkorea", "ai", 0.8, "ko"),
-    Feed("전자신문", "https://rss.etnews.com/Section902.xml", "ai", 0.8, "ko"),
-    Feed("한국경제 IT", "https://www.hankyung.com/feed/it", "ai", 0.8, "ko"),
-    Feed("한국경제 부동산", "https://www.hankyung.com/feed/realestate", "estate", 0.85, "ko"),
-    Feed("이데일리 부동산", "http://rss.edaily.co.kr/realestate_news.xml", "estate", 0.8, "ko"),
-    Feed("교육플러스", "https://www.edpl.co.kr/rss/allArticle.xml", "edu", 0.8, "ko"),
-    Feed("베리타스알파", "https://www.veritas-a.com/rss/allArticle.xml", "edu", 0.8, "ko"),
-    Feed("동아일보 국제", "https://rss.donga.com/international.xml", "world", 0.85, "ko"),
+    Feed("Simon Willison", "https://simonwillison.net/atom/everything/", "ai", 0.9, country="us"),
+    Feed("Hacker News", "https://hnrss.org/frontpage?points=200", "ai", 0.8, country="us"),
+    Feed("OpenAI", "https://openai.com/news/rss.xml", "ai", 1.0, country="us"),
+    Feed("Google DeepMind", "https://deepmind.google/blog/rss.xml", "ai", 1.0, country="us"),
+    Feed("Google AI", "https://blog.google/technology/ai/rss/", "ai", 1.0, country="us"),
+    Feed("Hugging Face", "https://huggingface.co/blog/feed.xml", "ai", 0.9, country="us"),
+    Feed("Claude Code", "https://github.com/anthropics/claude-code/releases.atom", "ai", 1.0, country="us"),
+    Feed("과기정통부", "https://www.msit.go.kr/user/rss/rss.do?bbsSeqNo=94", "ai", 1.0, "ko", "kr", "정부 보도자료"),
+    Feed("AI타임스", "https://www.aitimes.com/rss/allArticle.xml", "ai", 0.8, "ko", "kr", "AI 전문지"),
+    Feed("ZDNet Korea", "https://feeds.feedburner.com/zdkorea", "ai", 0.8, "ko", "kr", "IT 전문지"),
+    Feed("전자신문", "https://rss.etnews.com/Section902.xml", "ai", 0.8, "ko", "kr", "IT 전문지"),
+    Feed("한국경제 IT", "https://www.hankyung.com/feed/it", "ai", 0.8, "ko", "kr", "경제지"),
+    Feed("동아일보 IT", "https://rss.donga.com/science.xml", "ai", 0.85, "ko", "kr", "종합지·보수"),
+    Feed("테크M", "https://www.techm.kr/rss/allArticle.xml", "ai", 0.75, "ko", "kr", "IT 전문지"),
+    Feed("바이라인네트워크", "https://byline.network/feed/", "ai", 0.75, "ko", "kr", "IT 전문지"),
+    Feed("한국경제 부동산", "https://www.hankyung.com/feed/realestate", "estate", 0.85, "ko", "kr", "경제지"),
+    Feed("이데일리 부동산", "http://rss.edaily.co.kr/realestate_news.xml", "estate", 0.8, "ko", "kr", "경제지"),
+    Feed("파이낸셜뉴스 부동산", "https://www.fnnews.com/rss/r20/fn_realnews_realestate.xml", "estate", 0.8, "ko", "kr", "경제지"),
+    Feed("이투데이 부동산", "https://rss.etoday.co.kr/eto/land_news.xml", "estate", 0.75, "ko", "kr", "경제지"),
+    Feed("하우징헤럴드", "https://www.housingherald.co.kr/rss/allArticle.xml", "estate", 0.7, "ko", "kr", "주택·정비사업 전문지"),
+    Feed("한국주택경제", "https://www.arunews.com/rss/allArticle.xml", "estate", 0.7, "ko", "kr", "주택·정비사업 전문지"),
+    Feed("동아일보 경제", "https://rss.donga.com/economy.xml", "econ", 0.85, "ko", "kr", "종합지·보수"),
+    Feed("SBS 경제", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=02", "econ", 0.85, "ko", "kr", "지상파 방송"),
+    Feed("파이낸셜뉴스", "https://www.fnnews.com/rss/r20/fn_realnews_economy.xml", "econ", 0.8, "ko", "kr", "경제지"),
+    Feed("머니투데이 증권", "https://rss.mt.co.kr/mt_news_stock.xml", "econ", 0.8, "ko", "kr", "경제지"),
+    Feed("토큰포스트", "https://www.tokenpost.kr/rss", "econ", 0.7, "ko", "kr", "코인 전문지"),
+    Feed("디지털애셋", "https://www.digitalasset.works/rss/allArticle.xml", "econ", 0.7, "ko", "kr", "코인 전문지"),
+    Feed("교육플러스", "https://www.edpl.co.kr/rss/allArticle.xml", "edu", 0.8, "ko", "kr", "교육 전문지"),
+    Feed("베리타스알파", "https://www.veritas-a.com/rss/allArticle.xml", "edu", 0.8, "ko", "kr", "입시 전문지"),
+    Feed("한국교육신문", "https://www.hangyo.com/data/rss/news.xml", "edu", 0.8, "ko", "kr", "교총 발행"),
+    Feed("동아일보 국제", "https://rss.donga.com/international.xml", "world", 0.85, "ko", "kr", "종합지·보수"),
+    Feed("SBS 국제", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=07", "world", 0.85, "ko", "kr", "지상파 방송"),
+    Feed("파이낸셜뉴스 국제", "https://www.fnnews.com/rss/r20/fn_realnews_international.xml", "world", 0.8, "ko", "kr", "경제지"),
 )
 WORLD_EVENT_SOURCES = ("Hankyung World", "Newsis World")   # 기존 수집기에서 🌏 로 보내는 출처
 ESTATE_WORDS = ("부동산", "아파트", "집값", "전세", "월세", "청약", "분양", "주택", "재건축", "재개발", "공시가")

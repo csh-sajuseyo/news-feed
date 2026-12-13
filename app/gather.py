@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -146,24 +147,60 @@ def event_rows(path: Path | None = None) -> list[dict]:
         return c["rows"]
 
 
+SAME_EVENT = 0.5                  # 제목 조각이 짧은 쪽의 절반 넘게 겹치면 같은 사건
+SOURCE_CAP = 0.3                  # 한 목록에서 한 출처는 최대 30%(다른 출처가 모자랄 때만 넘김)
+_BRACKET = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+
+
+def _grams(title: str) -> set[str]:
+    """한글·한자 낱말은 두 글자 조각, 영어·숫자는 낱말 그대로([속보]·(종합)·문장부호 빼고)."""
+    out: set[str] = set()
+    for w in re.findall(r"[가-힣一-龥]+|[a-z0-9]+", _BRACKET.sub(" ", title.lower())):
+        if w.isascii():
+            out.add(w)
+        else:
+            out.update(w[i:i + 2] for i in range(max(1, len(w) - 1)))
+    return out
+
+
+def same_event(a: set[str], b: set[str]) -> bool:
+    return len(a & b) >= 3 and len(a & b) / min(len(a), len(b)) >= SAME_EVENT
+
+
 def tab_items(tab: str, hours: float = 48, limit: int = 60, now: datetime | None = None,
               data: Path | None = None, events: Path | None = None) -> list[dict]:
-    """그 탭의 최근 줄, 새 것 먼저. 같은 id·같은 제목은 한 번만."""
+    """그 탭의 최근 줄, 새 것 먼저. 같은 id·같은 제목은 한 번만.
+    여러 언론이 쓴 같은 사건은 가장 새 줄 하나로 묶고 다른 언론 줄은 r["others"]에(언론마다 하나). 한 출처는 limit의 30%까지."""
     now = now or now_utc()
     since = iso(now - timedelta(hours=hours))
     rows = [r for r in read_tail(items_file(data), MAX_LINES) if r.get("tab") == tab]
     rows += [r for r in event_rows(events) if r["tab"] == tab]
     rows = [r for r in rows if since <= (r.get("published_at") or "") <= iso(now + timedelta(minutes=10))]
     rows.sort(key=lambda r: r["published_at"], reverse=True)
-    seen, out = set(), []
+    seen, groups = set(), []                             # groups: (grams, 대표 줄, 묶인 언론들)
     for r in rows:
         k = (r["id"], r["title"].strip())
         if r["id"] in seen or k[1] in seen:
             continue
         seen.update(k)
-        out.append(r)
+        g = _grams(k[1])
+        hit = next((x for x in groups if same_event(g, x[0])), None)
+        if hit is None:
+            groups.append((g, {**r, "others": []}, {r["source"]}))
+        elif r["source"] not in hit[2]:                  # 같은 언론의 비슷한 기사는 버림(한 언론이 덮지 않게)
+            hit[2].add(r["source"])
+            hit[1]["others"].append({k2: r[k2] for k2 in ("source", "title", "url")})
+    cap = max(1, int(limit * SOURCE_CAP))
+    per: dict[str, int] = {}
+    out, spare = [], []
+    for _, r, _ in groups:
+        n = per.get(r["source"], 0)
+        (out if n < cap else spare).append(r)
+        per[r["source"]] = n + 1
         if len(out) >= limit:
             break
+    if len(out) < limit:                                 # 출처가 적은 탭: 남는 자리는 넘친 줄로 채움
+        out = sorted(out + spare[:limit - len(out)], key=lambda r: r["published_at"], reverse=True)
     return out
 
 

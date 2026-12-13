@@ -73,7 +73,7 @@ def tab_view(tab: str) -> dict:
             if s["tab"] == tab:
                 secs.append({"kind": kind, "name": b["name"], "day": b["day"], "made_at": b["made_at"], **s})
     secs.sort(key=lambda s: s["made_at"], reverse=True)
-    return {"tab": tab, "items": [{**{k: r.get(k) for k in ("title", "url", "source", "published_at")}, "ko": ko.get(r["id"], "")}
+    return {"tab": tab, "items": [{**{k: r.get(k) for k in ("title", "url", "source", "published_at", "others")}, "ko": ko.get(r["id"], "")}
                                   for r in items],
             "briefs": secs[:2]}
 

@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v4';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v5';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -61,7 +61,7 @@ const chev = () => { const s = document.createElementNS('http://www.w3.org/2000/
 const urlsOf = (links) => links.map((k) => k.url).filter(Boolean);
 function srcText(links) {
   const n = links.map((k) => k.source);
-  return n.slice(0, 1).join('') + (n.length > 1 ? ` 외 ${n.length - 1}` : '');
+  return n.slice(0, 1).join('') + (n.length > 1 ? ` · 언론 ${n.length}곳` : '');
 }
 const origWord = () => (OFFLINE ? '원문(연결되면 열려요)' : '원문 ›');
 const keyOf = (name) => (META.tabs.find((t) => t.name === name) || {}).key || null;   // 분야 색(style.css [data-k])
@@ -168,7 +168,8 @@ async function showTab(tab) {
     head('최신 제목', `${d.items.length}건`),
     d.items.length ? el('ul', { class: 'rows' }, ...d.items.map((r) => {
       const meta = `${r.source} · ${when(r.published_at)}`;
-      const li = row(r.ko || r.title, [{ source: meta, url: r.url, title: r.title }], r.ko ? ' ' : '', fresh(r) ? '새' : SEEN[r.url] ? '이미 봄' : '');
+      const others = (r.others || []).map((o) => ({ source: o.source, url: o.url, title: o.title }));   // 같은 사건을 쓴 다른 언론(펼치면 링크)
+      const li = row(r.ko || r.title, [{ source: meta, url: r.url, title: r.title }, ...others], r.ko ? ' ' : '', fresh(r) ? '새' : SEEN[r.url] ? '이미 봄' : '');
       return li;   // 영어 제목: 펼치면 원 제목과 원문 링크만
     })) : el('p', { class: 'empty', text: '최근 3일 안 기사가 없어요.' })));
   v.append(endcap(`여기까지 최근 3일 ${name} 소식이에요`, '브리핑 탭에서 오늘 판을 볼 수 있어요'));
