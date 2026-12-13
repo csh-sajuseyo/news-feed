@@ -65,7 +65,7 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
 - 탭은 괄호 표시보다 내용으로 정하라: ai는 AI 모델·도구·AI 규제만, 관세·무역·금융은 econ, 외교·전쟁·정상회담은 world.
 - world 기사가 있으면 world 탭을 꼭 만들어라(3줄 이상).
 - 독자와 닿지 않는 해외 지역 제도·여론조사·인물 순위는 빼라. s는 되도록 채우고, 외국 이름은 원문 표기대로 옮겨라(Bamboo → 밤부).
-- top3: 오늘 가장 중요한 소식 세 개(서로 다른 사건). title = 25자 안 짧은 제목(누가 무엇을), body = 1~2문장 평서문: 무슨 일인지 + 누구에게 어떻게 닿는지(집·코인·공무원 일·AI 도구, 독자가 할 일이 있으면 그것까지). 국내 금융·보안 사고를 먼저 본다.
+- top3: 오늘 가장 중요한 소식 세 개(서로 다른 사건). 직역 투는 쓰지 마라: {', '.join(m for m, _ in BANNED)}. title = 25자 안 짧은 제목(누가 무엇을), body = 1~2문장 평서문: 무슨 일인지 + 누구에게 어떻게 닿는지(집·코인·공무원 일·AI 도구, 독자가 할 일이 있으면 그것까지). 국내 금융·보안 사고를 먼저 본다.
 {rule_sig}- one_line: 독자의 집·코인·공무원 일·AI 도구에 가장 직접 닿는 새 사건 하나를 누가·무엇을로 한 문장. 국내 금융·보안 사고를 먼저 본다.
 - JSON 하나만 답하라. 설명·코드 울타리 없이.
 
@@ -93,10 +93,30 @@ VAGUE = ("중요성이 커", "중요해지고", "중요성이 부각", "중요�
          "새로운 국면", "간접 영향", "변화가 예상", "핵심 축", "핵심으로 자리", "자리 잡고 있다", "직결된다",
          # 12-13 Opus 검토에서 더함(정상 줄을 버리지 않을 것만; 「기세다」「청신호」는 숫자 든 좋은 줄에도 나와서 뺌)
          "점검할 만하", "첫 신호다", "맞는 방향이다", "이어질 것으로 본다", "시사한다", "주목할 만하", "촉각을 곤두")
+STYLE_BAN = Path(r"C:\CodexProjects\_shared\한국어문체_금지.json")   # 한장에가 키우는 공용 목록(뻔한말·금지 직역 투)
+
+
+def load_style(path: Path = STYLE_BAN) -> tuple[tuple[str, ...], list[tuple[str, re.Pattern]]]:
+    """공용 json의 뻔한말 + 위 목록(공용에 아직 없는 것), 금지 정규식. 파일이 없거나 깨지면 위 목록만."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        words = [str(w) for w in d.get("뻔한말") or [] if str(w).strip()]
+        bans = [(str(b.get("말") or ""), re.compile(b["정규식"])) for b in d.get("금지") or [] if isinstance(b, dict) and b.get("정규식")]
+    except (OSError, ValueError, KeyError, TypeError, re.error):
+        return VAGUE, []
+    return tuple(dict.fromkeys(words + list(VAGUE))), bans
+
+
+VAGUE, BANNED = load_style()
 
 
 def vague(s: str) -> bool:
     return any(w in (s or "") for w in VAGUE)
+
+
+def banned(s: str) -> bool:
+    """직역 투(「~할 필요가 있다」「것으로 예상된다」 등) — 지시(12-13 1120)대로 top3에만 쓴다."""
+    return any(p.search(s or "") for _, p in BANNED)
 
 
 def _norm(s: str) -> str:
@@ -172,7 +192,7 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
             dropped += 1
             continue
         title, body, rs = str(it.get("title") or "").strip()[:60], str(it.get("body") or "").strip()[:240], _refs(it.get("r"), refs)
-        if not (4 <= len(title)) or not rs or vague(title) or vague(body) or copied(body, descs):
+        if not (4 <= len(title)) or not rs or vague(title) or vague(body) or banned(title + " " + body) or copied(body, descs):
             dropped += 1
             continue
         links = {}

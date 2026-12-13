@@ -310,3 +310,24 @@ def test_top3_checked(env):
     assert [t["title"] for t in out["top3"]] == ["오픈AI 새 모델 출시"] and out["top3"][0]["links"][0]["url"]
     assert dropped == 3
     assert '"top3"' in brief.prompt("evening", ["[1] (ai) x — y"], NOW)
+
+
+def test_style_from_shared_json(env, tmp_path, monkeypatch):
+    data, ev, _ = env
+    refs, _ = brief.collect_input("evening", NOW, data, ev)
+    n = next(iter(refs))
+    shared = tmp_path / "ban.json"
+    ban = {"뻔한말": ["행보가 주목"], "금지": [{"말": "~할 필요가 있다", "정규식": r"필요가\s*있"}]}
+    shared.write_text(json.dumps(ban, ensure_ascii=False), encoding="utf-8")
+    words, bans = brief.load_style(shared)
+    assert "행보가 주목" in words and "첫 신호다" in words                    # 공용 + 공용에 아직 없는 우리 말
+    assert brief.load_style(tmp_path / "없음.json") == (brief.VAGUE, [])          # 파일 없으면 지금 목록
+    assert "첫 신호다" in brief.VAGUE and all(w in brief.VAGUE for w in brief.load_style()[0])   # 실제 공용 파일도 읽힘
+    monkeypatch.setattr(brief, "VAGUE", words)
+    monkeypatch.setattr(brief, "BANNED", bans)
+    assert "~할 필요가 있다" in brief.prompt("evening", ["[1] (ai) x — y"], NOW)   # 지시문 top3 줄에 직역 투 목록
+    top = [{"title": "한은 기준금리 동결", "body": "한국은행이 13일 금리를 연 2.5%로 묶었다. 대출자는 이자 부담이 그대로다.", "r": [n]},
+           {"title": "정부 행보가 주목", "body": "정부가 13일 대책을 냈다.", "r": [n]},
+           {"title": "가계부채 점검", "body": "금융위가 13일 대출 규제를 손볼 필요가 있다고 했다.", "r": [n]}]
+    out, dropped = brief.clean({"sections": [], "top3": top}, refs, "evening")
+    assert [t["title"] for t in out["top3"]] == ["한은 기준금리 동결"] and dropped == 2
