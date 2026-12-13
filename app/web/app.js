@@ -1,97 +1,201 @@
 'use strict';
-// 한숨에(가칭) — 첫 화면은 브리핑, 탭은 주제별 최신 제목. 이름은 서버(app/config.py)에서 받는다.
-const VER = 'v2';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
-const KINDS = [['morning', '☀ 아침'], ['evening', '🌙 저녁'], ['weekly', '🗓 주간']];
+// 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
+const VER = 'v3';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
+const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
 let META = { name: '한숨에', tabs: [] };
 let BRIEFS = {};
+let OFFLINE = null;          // 서비스 워커가 담아 둔 자료를 쓰면 그 저장 시각(Date)
+let KIND = '', KEY = '';     // 지금 보는 판과 그 이름표(「2026-12-13-morning」)
+let uid = 0;
+{ // 다크 모드: 기기 설정을 따른다(CSP가 인라인 스크립트를 막아 여기서)
+  const m = matchMedia('(prefers-color-scheme: dark)');
+  const t = () => { document.documentElement.dataset.theme = m.matches ? 'dark' : 'light'; document.querySelector('meta[name=theme-color]').content = m.matches ? '#121316' : '#FAFAF7'; };
+  t(); m.addEventListener('change', t);
+}
+
+// 본 기사(주소) — 처음 본 판을 기억해 다른 판에서 「이미 봄」. 나흘 지나면 지움.
+const SEEN = (() => { try { return JSON.parse(localStorage.getItem('seen') || '{}'); } catch { return {}; } })();
+for (const [u, v] of Object.entries(SEEN)) if (Date.now() - v.at > 4 * 864e5) delete SEEN[u];
+const LAST = Number(localStorage.getItem('visit') || 0);
+localStorage.setItem('visit', String(Date.now()));
+function see(urls) {
+  let ch = false;
+  for (const u of urls) if (u && !SEEN[u]) { SEEN[u] = { k: KEY, at: Date.now() }; ch = true; }
+  if (ch) localStorage.setItem('seen', JSON.stringify(SEEN));
+}
+const seenBefore = (urls) => urls.some((u) => SEEN[u] && SEEN[u].k !== KEY);
+const watch = new IntersectionObserver((es) => es.forEach((e) => {
+  if (e.isIntersecting) { see(e.target.dataset.urls.split(' ')); watch.unobserve(e.target); }
+}), { threshold: 0.6 });
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
     if (k === 'text') e.textContent = v; else if (k === 'on') e.addEventListener('click', v); else e.setAttribute(k, v);
   }
   for (const c of kids) if (c) e.append(c);
   return e;
 }
 const safe = (u) => /^https?:\/\//.test(u || '') ? u : '#';
-function ago(iso) {
+const pad = (n) => String(n).padStart(2, '0');
+const hm = (iso) => { const d = new Date(iso); return iso && !isNaN(d) ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '—'; };
+const md = (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
+function when(iso) {          // 오프라인이면 「~전」 대신 날짜 붙은 시각(어제 판을 오늘처럼 보이지 않게)
   if (!iso) return '';
-  const m = Math.max(0, (Date.now() - new Date(iso).getTime()) / 60000);
-  if (m < 60) return `${Math.round(m)}분 전`;
-  if (m < 60 * 24) return `${Math.round(m / 60)}시간 전`;
-  return `${Math.round(m / 1440)}일 전`;
+  const d = new Date(iso), m = Math.max(0, (Date.now() - d) / 60000);
+  if (OFFLINE || m >= 60 * 24) return `${md(d)} ${hm(iso)}`;
+  return m < 60 ? `${Math.round(m)}분 전` : `${Math.round(m / 60)}시간 전`;
 }
-const hm = (iso) => iso ? new Date(iso).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
-async function get(u) { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); }
+async function get(u) {
+  const r = await fetch(u, { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  if (r.headers.get('x-saved')) OFFLINE = new Date(r.headers.get('date') || Date.now());
+  return r.json();
+}
+const chev = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'chev'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = '<path d="m6 9 6 6 6-6"/>'; return s; };
+const urlsOf = (links) => links.map((k) => k.url).filter(Boolean);
+function srcText(links) {
+  const n = links.map((k) => k.source);
+  return n.slice(0, 1).join('') + (n.length > 1 ? ` 외 ${n.length - 1}` : '');
+}
+const origWord = () => (OFFLINE ? '원문(연결되면 열려요)' : '원문 ›');
+
+// 목록 줄 하나. 요약이 있거나 기사가 여럿이면 제목 줄이 펼치기 버튼, 아니면 줄 전체가 원문 링크.
+function row(title, links, more, mark) {
+  const urls = urlsOf(links);
+  const state = mark === '이미 봄' ? 'read' : mark === '새' ? 'new' : null;
+  const meta = el('span', { class: 'row-meta' },
+    mark === '새' ? el('span', { class: 'read-mark' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), '새') : mark ? el('span', { text: mark }) : null,
+    mark ? ' · ' : null, srcText(links));
+  const li = el('li', { class: 'row', 'data-read': state, 'data-urls': urls.join(' ') });
+  if (!more && links.length <= 1) {
+    li.append(el('a', { class: 'row-link', href: safe(links[0] && links[0].url), target: '_blank', rel: 'noopener' }, el('span', { class: 'row-title', text: title }), meta));
+    return li;
+  }
+  const id = `m${++uid}`;
+  li.append(el('button', { class: 'row-btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': id },
+    el('span', {}, el('span', { class: 'row-title', text: title }), meta), chev()),
+  el('div', { class: 'more', id, hidden: '' }, more ? el('p', { class: 't-read', text: more }) : null,
+    el('ul', {}, ...links.map((k) => el('li', {}, el('a', { class: 'orig', href: safe(k.url), target: '_blank', rel: 'noopener' },
+      el('span', { text: k.title || k.source }), el('span', { class: 't-meta', text: `${k.source} · ${origWord()}` })))))));
+  return li;
+}
+
+function prevOf(b) {          // 이 판 바로 앞에 만든 판
+  return Object.values(BRIEFS).filter((x) => x !== b && x.made_at < b.made_at).sort((a, c) => (a.made_at < c.made_at ? 1 : -1))[0] || null;
+}
+const kindName = (k) => (KINDS.find(([x]) => x === k) || [k, k])[1];
+
+function showTop() {
+  const b = BRIEFS[KIND], top = $('#top');
+  $('#editions').replaceChildren(...KINDS.filter(([k]) => k !== 'weekly' || BRIEFS[k]).map(([k, n]) =>
+    el('button', { type: 'button', text: n, 'aria-current': k === KIND ? 'date' : null, disabled: BRIEFS[k] ? null : '', on: () => pick(k) })));
+  if (!b) {
+    $('#updated').textContent = '';
+    top.replaceChildren(el('p', { class: 'empty', text: '아직 이 판이 없어요. 아침 07:00 · 저녁 18:30 · 주간 월 07:10에 만들어져요.' }));
+    return;
+  }
+  $('#updated').textContent = `${kindName(KIND)} 판 · ${md(new Date(b.made_at))} ${hm(b.made_at)} 만듦 · 기사 ${b.items_in}건에서 고름`;
+  // 세 가지 핵심 소식: 자료에 top3가 없던 판(v2 이전)은 분야마다 첫 줄로
+  const items = (b.top3 && b.top3.length ? b.top3
+    : b.sections.slice(0, 3).map((s) => ({ title: s.lines[0].t, body: s.lines[0].s, links: s.lines[0].links })));
+  const ol = el('ol', { class: 'items' }, ...items.map((it) => {
+    const urls = urlsOf(it.links), seen = seenBefore(urls);
+    const li = el('li', { class: 'item', 'data-read': seen ? 'read' : null, 'data-urls': urls.join(' ') },
+      el('h3', { class: 'item-title', text: it.title }), it.body ? el('p', { class: 'item-body', text: it.body }) : null,
+      el('div', { class: 'src' }, el('span', { text: srcText(it.links) + (seen ? ' · 이미 봄' : '') }),
+        el('a', { href: safe(it.links[0] && it.links[0].url), target: '_blank', rel: 'noopener', text: origWord() })));
+    return li;
+  }));
+  top.replaceChildren(el('section', { class: 'section' }, el('h2', { class: 't-head', text: '세 가지 핵심 소식' }), ol));
+  // 지난 판과 달라진 것: 지난 판에 없던 기사로 만든 줄
+  const p = prevOf(b);
+  if (p) {
+    const before = new Set(p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))));
+    const fresh = b.sections.flatMap((s) => s.lines.filter((l) => !urlsOf(l.links).some((u) => before.has(u))).map((l) => ({ ...l, tab: s.name })));
+    top.append(el('section', { class: 'section changes' },
+      el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: '지난 판과 달라진 것' }),
+        el('span', { class: 't-meta', text: `${kindName(p.kind)} 판 ${hm(p.made_at)}과 비교` })),
+      fresh.length ? el('ul', { class: 'rows' }, ...fresh.slice(0, 5).map((l) => el('li', { class: 'row' },
+        el('a', { class: 'row-link', href: safe(l.links[0] && l.links[0].url), target: '_blank', rel: 'noopener' },
+          el('span', { class: 'row-title', text: l.t }), el('span', { class: 'row-meta' }, el('span', { class: 'read-mark', text: '새' }), ` · ${l.tab} · ${srcText(l.links)}`)))))
+        : el('p', { class: 't-meta', text: '새 소식이 없어요. 지난 판과 같은 소식이에요.' }),
+      fresh.length > 5 ? el('p', { class: 't-meta more-note', text: `새 소식 ${fresh.length - 5}개 더 — 아래 분야 목록에 「새」로 표시` }) : null));
+  }
+  top.querySelectorAll('[data-urls]').forEach((e) => watch.observe(e));
+}
+
+function endcap(title, meta) {
+  return el('section', { class: 'endcap', 'aria-label': '끝' }, el('h2', { class: 'endcap-title', text: title }), el('p', { class: 'endcap-meta', text: meta }));
+}
+
+function showBrief() {
+  const b = BRIEFS[KIND], v = $('#view');
+  if (!b) { v.replaceChildren(); return; }
+  const p = prevOf(b);
+  const before = new Set(p ? p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))) : []);
+  const mark = (links) => { const u = urlsOf(links); return seenBefore(u) ? '이미 봄' : p && !u.some((x) => before.has(x)) ? '새' : ''; };
+  v.replaceChildren(...b.sections.map((s) => el('section', { class: 'section' },
+    el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: s.name }), el('span', { class: 't-meta', text: `${s.lines.length}건` })),
+    el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, mark(l.links)))))));
+  if (b.signals && b.signals.length) v.append(el('section', { class: 'section' }, el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: '기술 신호' }), el('span', { class: 't-meta', text: '한톨에로 보냄' })),
+    el('ul', { class: 'rows' }, ...b.signals.map((s) => row(s.title, [{ source: s.source, url: s.url, title: s.headline || s.title }], s.gist, mark([{ url: s.url }]))))));
+  if (b.next_watch && b.next_watch.length) v.append(el('section', { class: 'section' }, el('h2', { class: 't-head', text: '다음 주 볼 신호' }),
+    el('ul', { class: 'rows' }, ...b.next_watch.map((t) => el('li', { class: 'row', text: t })))));
+  const by = b.made_by === 'haiku' ? 'AI 요약' : b.made_by === '제목만' ? '요약 없이 제목만' : `AI 요약(${b.made_by})`;
+  v.append(endcap('오늘 주요 소식을 다 확인했어요',
+    [`${kindName(KIND)} 판 끝`, by, `뻔한 줄 ${b.dropped || 0}개 거름`, NEXT[KIND] && `다음 ${NEXT[KIND]}`].filter(Boolean).join(' · ')));
+  v.querySelectorAll('[data-urls]').forEach((e) => watch.observe(e));
+}
+
+async function showTab(tab) {
+  const v = $('#view'), name = (META.tabs.find((t) => t.key === tab) || {}).name || tab;
+  v.replaceChildren(el('p', { class: 'empty', text: '불러오는 중…' }));
+  let d;
+  try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(el('p', { class: 'empty', text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' })); return; }
+  stale();
+  v.replaceChildren(...d.briefs.map((s) => el('section', { class: 'section' },
+    el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: `${name} · ${kindName(s.kind)} 판 정리` }), el('span', { class: 't-meta', text: hm(s.made_at) })),
+    el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, seenBefore(urlsOf(l.links)) ? '이미 봄' : ''))))));
+  const fresh = (r) => LAST && new Date(r.published_at) > LAST && !SEEN[r.url];
+  v.append(el('section', { class: 'section' },
+    el('div', { class: 'section-head' }, el('h2', { class: 't-head', text: '최신 제목' }), el('span', { class: 't-meta', text: `${d.items.length}건` })),
+    d.items.length ? el('ul', { class: 'rows' }, ...d.items.map((r) => {
+      const meta = `${r.source} · ${when(r.published_at)}`;
+      const li = row(r.ko || r.title, [{ source: meta, url: r.url, title: r.title }], r.ko ? ' ' : '', fresh(r) ? '새' : SEEN[r.url] ? '이미 봄' : '');
+      if (r.ko) li.querySelector('.more p').remove();   // 영어 제목: 펼치면 원 제목과 원문 링크만
+      return li;
+    })) : el('p', { class: 'empty', text: '최근 3일 안 기사가 없어요.' })));
+  v.append(endcap(`여기까지 최근 3일 ${name} 소식이에요`, '브리핑 탭에서 오늘 판을 볼 수 있어요'));
+}
+
+function stale() {
+  const s = $('#stale');
+  s.hidden = !OFFLINE;
+  if (OFFLINE) s.replaceChildren(el('span', {}, el('strong', { text: '오프라인' }), ` · ${md(OFFLINE)} ${hm(OFFLINE.toISOString())}에 저장한 판`), el('span', { text: '원문은 연결되면 열려요' }));
+}
 
 function route() {
   const h = location.hash.slice(1);
   const tab = META.tabs.some((t) => t.key === h) ? h : 'brief';
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.k === tab));
-  if (tab === 'brief') showBrief(new URLSearchParams(location.search).get('b') || sessionStorage.getItem('kind') || '');
-  else showTab(tab);
-  window.scrollTo(0, 0);
+  document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.k === tab)));
+  if (tab === 'brief') showBrief(); else showTab(tab);
+  const t = $('#tabs');
+  if (window.scrollY > t.offsetTop) window.scrollTo(0, t.offsetTop);
 }
 
-// 줄 끝 작은 회색 출처(「뉴시스 · 동아일보 외 1」). 눌러 펼치면 요약 + 원문 링크.
-function srcText(links) {
-  const n = links.map((k) => k.source);
-  return n.slice(0, 2).join(' · ') + (n.length > 2 ? ` 외 ${n.length - 2}` : '');
-}
-function fold(text, links, more) {
-  return el('details', {}, el('summary', {}, document.createTextNode(text + ' '), el('span', { class: 'src', text: srcText(links) })),
-    more ? el('p', { class: 'more', text: more }) : null,
-    el('ul', { class: 'orig' }, ...links.map((k) => el('li', {}, el('a', { href: safe(k.url), target: '_blank', rel: 'noopener', text: `${k.title} ↗` }),
-      el('span', { text: k.source })))));
-}
-function lines(sec) {
-  return el('ul', {}, ...sec.lines.map((l) => el('li', {}, fold(l.t, l.links, l.s))));
-}
-function section(sec) {
-  return el('section', { class: `card t-${sec.tab}` }, el('h2', { text: sec.name }), lines(sec),
-    sec.why ? el('p', { class: 'why' }, el('b', { text: '왜 중요 ' }), document.createTextNode(sec.why)) : null);
-}
-
-function showBrief(kind) {
-  const have = KINDS.filter(([k]) => BRIEFS[k]);
+function pick(kind) {
   if (!BRIEFS[kind]) {   // 기본: 가장 최근에 만든 판
-    kind = (have.map(([k]) => k).sort((a, b) => (BRIEFS[b].made_at > BRIEFS[a].made_at ? 1 : -1))[0]) || 'morning';
+    kind = Object.keys(BRIEFS).sort((a, b) => (BRIEFS[b].made_at > BRIEFS[a].made_at ? 1 : -1))[0] || 'morning';
   }
+  KIND = kind;
+  KEY = BRIEFS[kind] ? `${BRIEFS[kind].day}-${kind}` : '';
   sessionStorage.setItem('kind', kind);
-  const v = $('#view');
-  v.replaceChildren(el('div', { class: 'seg' }, ...KINDS.map(([k, n]) => {
-    const b = el('button', { type: 'button', text: n, on: () => showBrief(k) });
-    if (k === kind) b.classList.add('on');
-    return b;
-  })));
-  const b = BRIEFS[kind];
-  if (!b) { v.append(el('p', { class: 'muted', text: '아직 이 브리핑이 없습니다. 아침 07:00 · 저녁 18:30 · 주간 월 07:10에 만들어집니다.' })); return; }
-  const when = `${b.day.slice(5).replace('-', '월 ')}일 ${hm(b.made_at)} · ${b.name}`;
-  v.append(el('div', { class: 'lead' }, el('small', { text: when }), el('p', { text: b.one_line || '오늘의 주제별 정리' })));
-  b.sections.forEach((s) => v.append(section(s)));
-  if (b.next_watch && b.next_watch.length) v.append(el('div', { class: 'watch' }, el('h2', { text: '👀 다음 주 볼 신호' }), el('ul', {}, ...b.next_watch.map((t) => el('li', { text: t })))));
-  if (b.signals && b.signals.length) v.append(el('div', { class: 'watch' }, el('h2', { text: '💡 오늘의 기술 신호 (한톨에로 보냄)' }),
-    el('ul', {}, ...b.signals.map((s) => el('li', {}, fold(s.title, [{ source: s.source, url: s.url, title: s.headline || s.title }], s.gist))))));
-  const by = b.made_by === 'haiku' ? 'AI 요약' : b.made_by === '제목만' ? '요약 없이 제목만(AI 쉼)' : `AI 요약(${b.made_by})`;
-  v.append(el('p', { class: 'end', text: `브리핑 끝 · 기사 ${b.items_in}건에서 골랐음 · ${by}` }));
-}
-
-async function showTab(tab) {
-  const v = $('#view');
-  v.replaceChildren(el('p', { class: 'muted', text: '불러오는 중…' }));
-  let d;
-  try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(el('p', { class: 'muted', text: '서버에 닿지 않습니다. 노트북이 켜져 있는지 보세요.' })); return; }
-  v.replaceChildren();
-  d.briefs.forEach((s) => v.append(el('section', { class: `card t-${tab}` }, el('h2', { text: `${s.name} · ${hm(s.made_at)}` }), lines(s),
-    s.why ? el('p', { class: 'why' }, el('b', { text: '왜 중요 ' }), document.createTextNode(s.why)) : null)));
-  v.append(el('p', { class: 'sub', text: `최신 제목 ${d.items.length}건 · 누르면 원문(영어 제목은 펼침)` }));
-  const meta = (r) => el('span', { text: `${r.source} · ${ago(r.published_at)}` });
-  v.append(d.items.length ? el('div', { class: 'list' }, ...d.items.map((r) => r.ko   // 영어 제목: 우리말로 보이고, 펼치면 원 제목
-    ? el('details', {}, el('summary', {}, document.createTextNode(r.ko), meta(r)),
-      el('a', { class: 'orig1', href: safe(r.url), target: '_blank', rel: 'noopener', lang: 'en', text: `${r.title} ↗` }))
-    : el('a', { href: safe(r.url), target: '_blank', rel: 'noopener' }, document.createTextNode(r.title), meta(r))))
-    : el('p', { class: 'muted', text: '최근 3일 안 기사가 없습니다.' }));
+  showTop();
+  route();
 }
 
 // ── 알림(아침 브리핑 하루 한 번) ─────────────────────────────────────────
@@ -102,7 +206,7 @@ async function pushState() {
   const reg = await navigator.serviceWorker.ready;
   const s = await reg.pushManager.getSubscription();
   btn.hidden = false;
-  btn.textContent = s ? '🔕 아침 알림 끄기' : '🔔 아침 알림 켜기';
+  btn.textContent = s ? '아침 알림 끄기' : '아침 알림 켜기';
   btn.onclick = async () => {
     btn.disabled = true;
     try {
@@ -125,18 +229,30 @@ async function start() {
   try {
     [META, BRIEFS] = await Promise.all([get('/api/meta'), get('/api/briefs').then((r) => r.briefs)]);
   } catch {
-    $('#view').replaceChildren(el('p', { class: 'muted', text: '서버에 닿지 않습니다. 노트북이 켜져 있고 Tailscale이 켜져 있는지 보세요.' }));
+    $('#top').replaceChildren(el('p', { class: 'empty', text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' }));
+    $('#view').replaceChildren();
+    return;
   }
+  stale();
   document.title = META.name;
   $('#appname').textContent = META.name;
-  $('#today').textContent = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
-  const nav = $('#tabs');
-  nav.replaceChildren(el('button', { type: 'button', 'data-k': 'brief', text: '브리핑', on: () => { history.replaceState(null, '', '/#brief'); route(); } }),
-    ...META.tabs.map((t) => el('button', { type: 'button', 'data-k': t.key, text: t.name, on: () => { location.hash = t.key; } })));
+  $('#tabs').replaceChildren(el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': 'brief', text: '브리핑', on: () => { history.replaceState(null, '', location.pathname + location.search); route(); } }),
+    ...META.tabs.map((t) => el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': t.key, text: t.name, on: () => { location.hash = t.key; } })));
   $('#ver').textContent = `판 ${VER} · 자료 ${hm(META.gathered_at)}`;
   if (META.ver && META.ver !== VER) $('#newver').hidden = false;
-  route();
+  pick(new URLSearchParams(location.search).get('b') || sessionStorage.getItem('kind') || '');
 }
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="http"]');
+  if (a) see([a.href]);
+  const b = e.target.closest('[aria-controls]');
+  if (!b) return;
+  const t = document.getElementById(b.getAttribute('aria-controls'));
+  if (!t) return;
+  const open = b.getAttribute('aria-expanded') === 'true';
+  b.setAttribute('aria-expanded', String(!open));
+  t.hidden = open;
+});
 $('#reload').addEventListener('click', async () => {
   const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
   if (reg) { await reg.update(); if (reg.waiting) reg.waiting.postMessage('skip'); }

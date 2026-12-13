@@ -65,12 +65,12 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
 - 탭은 괄호 표시보다 내용으로 정하라: ai는 AI 모델·도구·AI 규제만, 관세·무역·금융은 econ, 외교·전쟁·정상회담은 world.
 - world 기사가 있으면 world 탭을 꼭 만들어라(3줄 이상).
 - 독자와 닿지 않는 해외 지역 제도·여론조사·인물 순위는 빼라. s는 되도록 채우고, 외국 이름은 원문 표기대로 옮겨라(Bamboo → 밤부).
-- why: 그 탭 소식이 독자의 집·코인·공무원 일·AI 도구 중 하나를 실제로 어떻게 바꾸는지, 독자가 할 일까지 한 줄(예: 「거래소가 코인을 자기 명의로 들고 있으면 파산 때 돌려받기 어렵다 — 보관 방식을 확인하라」). 닿는 근거가 없으면 "".
+- top3: 오늘 가장 중요한 소식 세 개(서로 다른 사건). title = 25자 안 짧은 제목(누가 무엇을), body = 1~2문장 평서문: 무슨 일인지 + 누구에게 어떻게 닿는지(집·코인·공무원 일·AI 도구, 독자가 할 일이 있으면 그것까지). 국내 금융·보안 사고를 먼저 본다.
 {rule_sig}- one_line: 독자의 집·코인·공무원 일·AI 도구에 가장 직접 닿는 새 사건 하나를 누가·무엇을로 한 문장. 국내 금융·보안 사고를 먼저 본다.
 - JSON 하나만 답하라. 설명·코드 울타리 없이.
 
 꼴:
-{{"one_line": "…", "sections": [{{"tab": "ai", "lines": [{{"t": "…", "s": "…", "r": [1, 2]}}], "why": "…"}}], {extra} {sig} "end": true}}
+{{"one_line": "…", "sections": [{{"tab": "ai", "lines": [{{"t": "…", "s": "…", "r": [1, 2]}}]}}], "top3": [{{"title": "…", "body": "…", "r": [1]}}], {extra} {sig} "end": true}}
 
 목록:
 """ + "\n".join(lines)
@@ -166,6 +166,20 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
     out = {"one_line": str(v.get("one_line") or "").strip()[:200], "sections": sections}
     if copied(out["one_line"], titles) or vague(out["one_line"]):
         out["one_line"] = ""
+    top = []
+    for it in v.get("top3") or []:      # 세 가지 핵심 소식: 제목 + 본문(영향받는 사람까지) + 출처
+        if not isinstance(it, dict):
+            dropped += 1
+            continue
+        title, body, rs = str(it.get("title") or "").strip()[:60], str(it.get("body") or "").strip()[:240], _refs(it.get("r"), refs)
+        if not (4 <= len(title)) or not rs or vague(title) or vague(body) or copied(body, descs):
+            dropped += 1
+            continue
+        links = {}
+        for n in rs:
+            links.setdefault(refs[n]["source"], link(n, refs))
+        top.append({"title": title, "body": body, "links": list(links.values())})
+    out["top3"] = top[:3]
     if kind == "weekly":
         out["next_watch"] = [str(x).strip()[:200] for x in (v.get("next_watch") or []) if str(x).strip()][:3]
     if kind == "morning":

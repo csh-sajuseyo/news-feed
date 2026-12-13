@@ -295,3 +295,18 @@ def test_versions_match():
     web = config.WEB
     assert f"const VER = '{config.VER}'" in (web / "app.js").read_text(encoding="utf-8")
     assert f"hansume-{config.VER}'" in (web / "sw.js").read_text(encoding="utf-8")
+
+
+def test_top3_checked(env):
+    """세 가지 핵심 소식(v3): 근거 없는 항목·뻔한 본문은 버리고 버린 수에 더한다. 지시문에 top3 꼴이 있다."""
+    data, ev, _ = env
+    refs, _ = brief.collect_input("morning", NOW, data, ev)
+    n = next(iter(refs))
+    v = {"sections": [], "top3": [
+        {"title": "오픈AI 새 모델 출시", "body": "값이 절반이라 업무용 AI 도구 비용이 준다.", "r": [n]},
+        {"title": "근거 없는 항목", "body": "번호가 없다.", "r": []},
+        {"title": "흐린 항목", "body": BORING[0], "r": [n]}, "꼴이 틀림"]}
+    out, dropped = brief.clean(v, refs, "evening")
+    assert [t["title"] for t in out["top3"]] == ["오픈AI 새 모델 출시"] and out["top3"][0]["links"][0]["url"]
+    assert dropped == 3
+    assert '"top3"' in brief.prompt("evening", ["[1] (ai) x — y"], NOW)

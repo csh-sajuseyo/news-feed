@@ -1,0 +1,78 @@
+/* 한 시리즈 디자인 시스템 v1.2 — 토큰 (2026-12-12 v1 · 12-13 v1.1 · 12-13 v1.2, 한컷에)
+   쓰는 법: 이 파일을 먼저 읽고, <html data-app="숨|톨|올" data-theme="light|dark">.
+   v1.2: 글꼴·색·부품은 같이 쓰고, 밀도(여백·글자 단계·굵기)는 앱마다 따로([data-app] 세 벌).
+   글자 크기는 rem — 기기 글자 크기 설정을 따른다(html 100%). 여백은 px.
+   값을 바꿀 때는 docs/디자인시스템/한시리즈_v1.md 의 대비 표를 같이 고친다(모든 글자 4.5:1 이상, 테두리 3:1 이상). */
+
+@font-face {
+  font-family: "Pretendard GOV";
+  src: url("/PretendardGOVVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --font: "Pretendard GOV", "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+
+  /* 글자 단계 — 크기/행간/굵기. 굵기 규칙: 700 화면 제목만 · 650 화면에 하나(주인공) · 600 줄·카드 제목 · 500 보조 · 400 문장 */
+  --fs-title: 1.5rem;     --lh-title: 1.3;  --fw-title: 700;   /* 24 화면 제목 */
+  --fs-head: 1.125rem;    --lh-head: 1.4;   --fw-head: 650;    /* 18 묶음 제목 */
+  --fs-hero: 1.1875rem;   --lh-hero: 1.4;   --fw-hero: 650;    /* 19 주인공 — 화면에 하나 */
+  --fs-row: 1.0625rem;    --lh-row: 1.45;   --fw-row: 600;     /* 17 줄·카드 제목 */
+  --fs-body: 1.0625rem;   --lh-body: 1.6;   --fw-body: 400;    /* 17 문장 — 이보다 작게 쓰지 않음 */
+  --fs-read: 1.125rem;    --lh-read: 1.75;                     /* 18 긴 읽을거리(펼친 글) */
+  --fs-lead: 1rem;        --lh-lead: 1.55;                     /* 16 미리보기·필드 값(짧은 구) */
+  --fs-meta: 0.875rem;    --lh-meta: 1.4;   --fw-meta: 500;    /* 14 출처·시각·꼬리표. 문장은 쓰지 않음 */
+
+  /* 여백 — 4·8 배수 */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s7: 32px; --s8: 48px;
+  --gutter: 20px;
+  --row-pad: 12px;          /* 목록 줄 위아래(좌우 0, 선으로 나눔) */
+  --card-pad: 16px;         /* 접힌 카드 안 */
+  --card-pad-open: 20px;    /* 펼친 카드 안 */
+  --decide-pad: 20px;       /* 결정 카드 안 */
+  --hero-pad: 24px;         /* 특별 강조 판(오늘의 질문·감사 큰 문제)만 */
+  --item-gap: 12px;         /* 카드·항목 사이 */
+  --section-gap: 32px;      /* 묶음 사이 */
+  --measure: 600px;         /* 큰 화면 본문 폭 */
+
+  /* 모양 */
+  --radius-chip: 6px; --radius-btn: 10px; --radius-card: 14px; --radius-sheet: 20px;
+  --line-w: 1px;
+  --tap: 48px;              /* 누르는 곳 최소 높이 */
+  --motion: 160ms;
+
+  /* 색 — 라이트. --line 은 장식(대비 규칙 밖), --line-strong 은 입력·선택지 테두리(3:1↑) */
+  --bg: #FAFAF7; --surface: #FFFFFF; --text: #1B1D21; --sub: #555B63;
+  --line: #E2E3DE; --line-strong: #858B91;
+  --warn: #B42318; --warn-soft: #FDECEA;
+  --disabled-bg: #EDEDE9; --disabled-text: #5F646B;
+
+  /* 카드 종류 꼬리표 색(v1.1) — 꼬리표 글자와 작은 점에만 */
+  --kind-q: #9A4D12; --kind-seed: #23704F; --kind-look: #1D5BB8; --kind-word: #6B3FA0;
+}
+@media (max-width: 359px) { :root { --gutter: 16px; } }
+@media (prefers-reduced-motion: reduce) { :root { --motion: 0ms; } }
+
+/* ── 앱 세 벌: 강조색 + 밀도 세트 ── */
+/* 한숨에 — 편집된 신문: 훑기·밀도 높음. 번호·시각·구분선 */
+[data-app="숨"] { --accent: #1D5BB8; --accent-soft: #EDF3FC;
+  --section-gap: 24px; --lh-body: 1.6; --item-gap: 16px; }
+/* 한톨에 — 지적 매거진: 골라 깊게·밀도 중간. 질문·문단 */
+[data-app="톨"] { --accent: #9A4D12; --accent-soft: #F7EEE4;
+  --row-pad: 14px; --lh-body: 1.7; --fs-row: 1.125rem; --fs-head: 1.1875rem;
+  --fs-hero: 1.25rem; --lh-hero: 1.5; --fw-hero: 600; }
+/* 한올에 — 개인 업무 상황판: 확인하고 행동·밀도 가변. 건수·상태·단추 */
+[data-app="올"] { --accent: #23704F; --accent-soft: #EAF3ED;
+  --lh-body: 1.55; --item-gap: 16px; }
+
+[data-theme="dark"] {
+  --bg: #121316; --surface: #1B1D21; --text: #ECECEA; --sub: #A4A9B0;
+  --line: #2C2F34; --line-strong: #727981;
+  --warn: #F59382; --warn-soft: #3A2220;
+  --disabled-bg: #26292E; --disabled-text: #9298A0;
+  --kind-q: #E8A465; --kind-seed: #6CC59B; --kind-look: #86AEF0; --kind-word: #BCA3EE;
+}
+[data-theme="dark"][data-app="숨"] { --accent: #86AEF0; --accent-soft: #1E2A3D; }
+[data-theme="dark"][data-app="톨"] { --accent: #E8A465; --accent-soft: #33271C; }
+[data-theme="dark"][data-app="올"] { --accent: #6CC59B; --accent-soft: #1C3229; }

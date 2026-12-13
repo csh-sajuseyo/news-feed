@@ -29,7 +29,9 @@ APP = "hansume-news"         # /health 가 돌려주는 이름 — 포트에 떠
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"), "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
           "/icon-192.png": ("icon-192.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png"),
-          "/badge.png": ("badge.png", "image/png")}
+          "/badge.png": ("badge.png", "image/png"),
+          "/tokens.css": ("tokens.css", "text/css; charset=utf-8"), "/parts.css": ("parts.css", "text/css; charset=utf-8"),
+          "/PretendardGOVVariable.woff2": ("PretendardGOVVariable.woff2", "font/woff2")}
 
 
 def log(s: str) -> None:
@@ -46,7 +48,7 @@ def log(s: str) -> None:
 
 def manifest() -> dict:
     return {"name": config.APP_NAME, "short_name": config.APP_SHORT, "start_url": "/", "scope": "/",
-            "display": "standalone", "background_color": "#f6f4ef", "theme_color": "#1f2a44", "lang": "ko",
+            "display": "standalone", "background_color": "#FAFAF7", "theme_color": "#FAFAF7", "lang": "ko",
             "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
                       {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
 
@@ -105,7 +107,7 @@ class H(BaseHTTPRequestHandler):
         if p in STATIC:
             name, ctype = STATIC[p]
             f = config.WEB / name
-            return self.out(200, f.read_bytes(), ctype, "no-cache") if f.exists() else self.js({"error": "없음"}, 404)
+            return self.out(200, f.read_bytes(), ctype, "max-age=31536000" if name.endswith(".woff2") else "no-cache") if f.exists() else self.js({"error": "없음"}, 404)
         if p == "/manifest.webmanifest":
             return self.out(200, json.dumps(manifest(), ensure_ascii=False).encode(), "application/manifest+json", "no-cache")
         if p == "/api/meta":
