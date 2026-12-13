@@ -21,7 +21,7 @@ independently; one failing never stops the others (`run.py --check-sources` show
 | **Newsis / Newsis World** | `newsis.com/RSS/economy.xml`, `/RSS/international.xml` | 뉴시스 공개 RSS (경제 · 국제); same check |
 | **Edaily** | `rss.edaily.co.kr/economy_news.xml` | 이데일리 공개 RSS (경제); no robots.txt |
 
-**AI-crawler rule (2026-11-29, user):** an outlet whose robots.txt blocks AI crawlers (GPTBot, ClaudeBot, anthropic-ai,
+**AI-crawler rule (2026-11-29, user; changed 2026-12-13, user: 「Claude 허용이면 됨」 — an outlet is used when its robots.txt allows the collectors we actually use (Claude / generic fetchers); blocking only GPTBot no longer excludes it):** an outlet whose robots.txt blocks AI crawlers (GPTBot, ClaudeBot, anthropic-ai,
 CCBot, Google-Extended …) is not used, because every item goes through Claude. Checked that day and dropped:
 Yonhap, CNBC, BBC (were in use), and not added: 매일경제, 서울경제, 머니투데이, NYT, Guardian, MarketWatch, NPR, DW, CBS,
 Al Jazeera, ABC, Nikkei. US Treasury and Statistics Korea publish no working RSS (404) and IMF refuses scripts (403).
@@ -33,7 +33,7 @@ We store only the headline, a short description (≤ 240 chars) and the link —
 
 ## 한숨에 앱 출처 (`app/config.py` APP_FEEDS, 15분마다) — 2026-12-13 점검
 
-넣는 기준은 위 AI-crawler rule 그대로: 공식 RSS, robots.txt가 ClaudeBot·anthropic-ai·GPTBot·CCBot·Google-Extended 중 하나라도 막으면 안 씀.
+넣는 기준(12-13 바뀜): 공식 RSS, robots.txt가 우리가 쓰는 수집 주체(Claude·일반 수집기)를 막지 않으면 씀. GPTBot·CCBot 등 남의 AI만 막는 곳은 써도 됨. ClaudeBot·anthropic-ai·`*` 를 막으면 안 씀.
 남기는 것은 제목·링크·설명(240자)뿐. 경제·코인 탭은 위 수집기 기록(Newsis·Hankyung·Edaily·코인 RSS)도 읽는다.
 목록은 같은 사건을 한 줄로 묶고(다른 언론은 펼치면 링크, 「언론 n곳」), 한 출처는 한 목록의 30%까지(`app/gather.py`).
 
@@ -48,7 +48,7 @@ We store only the headline, a short description (≤ 240 chars) and the link —
 
 안 됨 (이유):
 - robots.txt가 AI 봇 여럿을 막음: 연합뉴스, 한겨레(+403), 경향신문, 한국일보, 매일경제, 서울경제, 아시아경제, 국민일보, KBS, MBC, 블록미디어, 대학저널.
-- robots.txt가 GPTBot만 막음(ClaudeBot은 허용): 조선일보, 오마이뉴스, 헤럴드경제, 에듀프레스, 블로터, 아주경제, 문화일보, 에듀동아 — 규칙상 안 씀(성현님이 「Claude만 허용이면 됨」으로 바꾸면 넣을 수 있음).
+- robots.txt가 GPTBot만 막음(Claude 허용) → 12-13 성현님 결정으로 넣음: 조선일보(경제·국제), 오마이뉴스(경제), 헤럴드경제(경제·부동산), 에듀프레스, 블로터, 아주경제(경제·AI). 문화일보·에듀동아는 RSS를 아직 안 찾아 안 넣음.
 - RSS 없음·깨짐: 중앙일보(rss.joins.com 접속 안 됨), 뉴스1·머니S(RSS 주소 없음), 서울신문·뉴스핌 경제·정책브리핑·디지털타임스(404), 노컷뉴스(날짜 꼴이 깨짐), JTBC(500), 코인니스(RSS 아님), 코인데스크코리아(11-23 뒤로 새 글 없음).
 - 이투데이·세계일보·머니투데이 전체 피드는 연예·날씨가 섞여 분야 피드만 씀.
 - 이데일리 「0건」(12-13): 고장 아님. 이데일리 RSS 서버가 금요일 17:39 뒤로 주말 내내 갱신을 멈춤(lastBuildDate 그대로) → feed.json 최신 200줄에서 밀려남. 평일엔 들어옴(11-28~12-11 551건).

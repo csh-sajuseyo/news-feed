@@ -31,6 +31,6 @@ def test_korean_feed_zoneless_date_is_kst_and_euc_kr_parses():
 def test_app_feeds_skip_ai_blocking_outlets_and_carry_country():
     from app.config import APP_FEEDS
     hosts = " ".join(f.url for f in APP_FEEDS)
-    for blocked in ("yna.co.kr", "chosun.com", "hani.co.kr", "khan.co.kr", "mk.co.kr", "sedaily.com", "blockmedia", "edupress", "kmib"):
-        assert blocked not in hosts                                     # robots.txt가 AI 봇을 막는 곳(12-13 점검)
+    for blocked in ("yna.co.kr", "hani.co.kr", "khan.co.kr", "mk.co.kr", "sedaily.com", "blockmedia", "kmib"):
+        assert blocked not in hosts                                     # robots.txt가 Claude·일반 수집기를 막는 곳(12-13 점검; GPTBot만 막는 곳은 12-13부터 씀)
     assert all(f.country for f in APP_FEEDS) and all(f.lean for f in APP_FEEDS if f.country == "kr")
