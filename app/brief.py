@@ -50,7 +50,7 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
     rule_sig = ("- signals: ai 탭에서 3개. 새 능력 / 값이 크게 내림 / 규제·제도 변화 / 「다음에 이게 나오면 흐름이 맞다」로 쓸 수 있는 것.\n"
                 if kind == "morning" else "")
     return f"""너는 한 사람을 위한 뉴스 브리핑 편집자다. 지금은 {when}(한국 시각), 만들 것은 「{name}」.
-독자: 서울에 사는 공무원. 관심사는 서울 집값·전월세, 코인 투자, 공무원 일(교육·행정 제도), 일에 쓰는 AI 도구.
+관심 분야: 서울 집값·전월세, 코인 투자, 교육·행정 제도, 일에 쓰는 AI 도구. (글에 「독자」「공무원 독자」 같은 호칭을 쓰지 마라.)
 아래는 기사 제목·출처·짧은 설명 목록이다(본문 없음). 탭마다 정리하라.
 
 규칙:
@@ -65,10 +65,10 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
 - 탭(ai, estate, econ, edu, world)마다 {n_lines}줄. 같은 사건 기사는 한 줄로 묶어라. 광고·연예·사건사고는 빼라. 기사가 없는 탭은 빼라.
 - 탭은 괄호 표시보다 내용으로 정하라: ai는 AI 모델·도구·AI 규제만, 관세·무역·금융은 econ, 외교·전쟁·정상회담은 world.
 - world 기사가 있으면 world 탭을 꼭 만들어라(3줄 이상).
-- 독자와 닿지 않는 해외 지역 제도·여론조사·인물 순위는 빼라. s는 되도록 채우고, 외국 이름은 원문 표기대로 옮겨라(Bamboo → 밤부).
+- 관심 분야와 닿지 않는 해외 지역 제도·여론조사·인물 순위는 빼라. s는 되도록 채우고, 외국 이름은 원문 표기대로 옮겨라(Bamboo → 밤부).
 - 「외 n곳」은 다른 언론 n곳도 쓴 사건이다. 여러 언론이 쓴 사건을 먼저 보고, 한 탭이 한 출처 기사로만 채워지지 않게 여러 출처에서 골라라.
-- top3: 오늘 가장 중요한 소식 세 개(서로 다른 사건). 직역 투는 쓰지 마라: {', '.join(m for m, _ in BANNED)}. title = 25자 안 짧은 제목(누가 무엇을), body = 1~2문장 평서문: 무슨 일인지 + 누구에게 어떻게 닿는지(집·코인·공무원 일·AI 도구, 독자가 할 일이 있으면 그것까지). 국내 금융·보안 사고를 먼저 본다.
-{rule_sig}- one_line: 독자의 집·코인·공무원 일·AI 도구에 가장 직접 닿는 새 사건 하나를 누가·무엇을로 한 문장. 국내 금융·보안 사고를 먼저 본다.
+- top3: 오늘 가장 중요한 소식 세 개(서로 다른 사건). 직역 투는 쓰지 마라: {', '.join(m for m, _ in BANNED)}. title = 25자 안 짧은 제목(누가 무엇을), body = 1~2문장 평서문: 한국 신문 첫 문장처럼 누가·무엇을·얼마나를 한 문장에 한 사실로(예: 「대신정보통신이 한 달 새 1,028억 원어치 공공 IT 사업을 따냈다.」). 「누구에게 어떤 의미」는 문장마다 붙이지 마라. 꼭 필요할 때만 사실처럼 짧게 한 줄. 국내 금융·보안 사고를 먼저 본다.
+{rule_sig}- one_line: 관심 분야에 가장 직접 닿는 새 사건 하나를 신문 첫 문장처럼 누가·무엇을·얼마나로 한 문장. 국내 금융·보안 사고를 먼저 본다.
 - JSON 하나만 답하라. 설명·코드 울타리 없이.
 
 꼴:
@@ -219,12 +219,13 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
 
 
 # ── 부르는 길 ─────────────────────────────────────────────────────────────
-def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리핑", max_tokens: int = 4000) -> tuple[str | None, dict, str]:
+def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리핑", max_tokens: int = 4000,
+             model: str = "haiku") -> tuple[str | None, dict, str]:
     """(답, 비용 정보, 실패 까닭). 상한·막힘이면 답 None."""
     with tempfile.TemporaryDirectory() as d:
         q, a = Path(d) / "q.txt", Path(d) / "a.txt"
         q.write_text(text, encoding="utf-8")
-        cmd = [sys.executable.replace("pythonw.exe", "python.exe"), "-I", str(config.ASK), "--model", "haiku",
+        cmd = [sys.executable.replace("pythonw.exe", "python.exe"), "-I", str(config.ASK), "--model", model,
                "--feature", feature, "--project", "news-feed", "--in", str(q), "--out", str(a),
                "--max-tokens", str(max_tokens), "--no-think", "--batch"]
         try:
@@ -249,6 +250,52 @@ def call_local(text: str, timeout: float = 1800) -> tuple[str | None, str]:
         return None, f"로컬 실패: {type(e).__name__}"
 
 
+POLISH_RULES = """아래 JSON의 글을 자연스러운 한국 신문 문장으로 다듬어라. 뜻·숫자·사실은 그대로, 새 사실은 더하지 마라.
+- 번역투(「~에 대한」「~로 인해」「~할 필요가 있다」「~로 예상된다」)와 「독자」「공무원 독자」 같은 호칭을 없애라.
+- 첫 문장은 누가·무엇을·얼마나, 한 문장에 한 사실. 「이는 ~와 맞닿아 있다」 「~는 참고할 만하다」 같은 의미 붙이기 문장은 빼라.
+- 키와 개수는 그대로. 값만 고쳐 JSON 하나로, 설명·코드 울타리 없이 답하라.
+
+"""
+
+
+def _texts(out: dict) -> dict[str, str]:
+    d = {"one_line": out.get("one_line", "")}
+    for i, t in enumerate(out.get("top3") or []):
+        d[f"top{i}.title"], d[f"top{i}.body"] = t["title"], t["body"]
+    for i, s in enumerate(out.get("sections") or []):
+        for j, ln in enumerate(s["lines"]):
+            d[f"s{i}.{j}.t"], d[f"s{i}.{j}.s"] = ln["t"], ln["s"]
+    return {k: v for k, v in d.items() if v}
+
+
+def call_polish(text: str) -> tuple[str | None, dict, str]:
+    return call_ask(text, feature="한숨에_다듬기", max_tokens=6000, model="sonnet")
+
+
+def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
+    """초안 글을 Sonnet으로 한 번 더 다듬는다. 키 모양이 같고 VAGUE·베낀 줄이 아닌 값만 받는다. (바꾼 수, 비용, 실패 까닭)"""
+    src = _texts(out)
+    if not src:
+        return 0, {}, ""
+    ans, cost, why = polish(POLISH_RULES + json.dumps(src, ensure_ascii=False, indent=0))
+    v = parse_json(ans or "")
+    if not v:
+        return 0, cost or {}, why or "다듬기 답을 못 읽음"
+    new = {k: re.sub(r"\s+", " ", str(v[k])).strip() for k in src if isinstance(v.get(k), str)}
+    ok = {k: x for k, x in new.items() if x and x != src[k] and len(x) <= len(src[k]) * 1.4 + 10
+          and not vague(x) and not copied(x, titles) and "독자" not in x}
+    for k, x in ok.items():
+        if k == "one_line":
+            out["one_line"] = x
+        elif k.startswith("top"):
+            i, f = k[3:].split(".")
+            out["top3"][int(i)][f] = x
+        else:
+            i, j, f = k[1:].split(".")
+            out["sections"][int(i)]["lines"][int(j)][f] = x
+    return len(ok), cost or {}, ""
+
+
 def titles_only(refs: dict[int, dict]) -> dict:
     """AI 없이: 탭마다 최신 제목 3개(제목 그대로, 링크와 함께)."""
     sections = []
@@ -261,7 +308,7 @@ def titles_only(refs: dict[int, dict]) -> dict:
 
 
 def make(kind: str, now: datetime | None = None, data: Path | None = None, events: Path | None = None,
-         ask=call_ask, local=call_local) -> dict:
+         ask=call_ask, local=call_local, polish=None) -> dict:
     now = now or datetime.now(timezone.utc)
     data = data or config.DATA
     refs, lines = collect_input(kind, now, data, events)
@@ -283,6 +330,11 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
     if result and not out["sections"]:                 # 모델 답이 검사를 하나도 못 넘으면 제목만
         notes.append("모든 줄이 검사에서 빠짐")
         out, made_by = titles_only(refs), "제목만"
+    if polish and made_by != "제목만" and kind != "weekly":     # 하루 3번 판만, 초안 뒤 Sonnet 다듬기 한 번(비용은 ask.py 장부)
+        n, c2, why = apply_polish(out, polish, [r["title"] for r in refs.values()])
+        if c2.get("usd") is not None:
+            cost = {**cost, "usd": round((cost.get("usd") or 0) + c2["usd"], 6)}
+        notes.append(f"다듬기 {n}곳" + (f" ({why})" if why else ""))
     day = now.astimezone(KST).date().isoformat()
     b = {"kind": kind, "name": SPEC[kind][3], "day": day, "made_at": iso(now), "made_by": made_by,
          "usd": cost.get("usd"), "items_in": len(refs), "dropped": dropped, "notes": notes, **out}

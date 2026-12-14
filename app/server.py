@@ -201,7 +201,7 @@ def run_brief(kind: str) -> None:
     if not _busy.acquire(blocking=False):
         return
     try:
-        b = brief.make(kind)
+        b = brief.make(kind, polish=brief.call_polish)
         log(f"브리핑 {kind}: {b['made_by']} · 기사 {b['items_in']} · 탭 {len(b['sections'])} · 버림 {b['dropped']}"
             + (f" · ${b['usd']}" if b.get("usd") is not None else "") + (f" · {' / '.join(b['notes'])}" if b["notes"] else ""))
     except Exception as e:
@@ -264,7 +264,7 @@ def main() -> None:
     if "--brief" in sys.argv:
         kind = sys.argv[sys.argv.index("--brief") + 1]
         skip = (lambda t: (None, {}, "로컬 지정")) if "--local" in sys.argv else brief.call_ask   # --local: API 없이(상한 닿은 날 시험용)
-        b = brief.make(kind, ask=skip)
+        b = brief.make(kind, ask=skip, polish=None if "--local" in sys.argv else brief.call_polish)
         print(json.dumps({k: b[k] for k in ("kind", "made_by", "items_in", "dropped", "notes", "usd")}, ensure_ascii=False))
         return
     if "--gather" in sys.argv:

@@ -353,3 +353,15 @@ def test_same_event_grouped_and_one_source_capped(tmp_path):
     rows = gather.tab_items("econ", now=NOW, data=tmp_path, events=ev, limit=10)
     assert sum(r["source"] == "Newsis" for r in rows) == 4 and len(rows) == 10    # 한 출처는 30%까지, 빈자리는 넘친 줄로 채움
     assert [r["published_at"] for r in rows] == sorted((r["published_at"] for r in rows), reverse=True)
+
+
+def test_polish_replaces_only_safe_lines(env):
+    data, ev, _ = env
+    refs, _ = brief.collect_input("evening", NOW, data, ev)
+    out = {"one_line": "공무원 독자에게 참고할 만한 소식이다", "sections": [], "top3": [{"title": "가나다라 사업", "body": "원래 글이다", "links": []}]}
+    seen = []
+    ans = json.dumps({"one_line": "A사가 1,028억 원어치 사업을 따냈다.", "top0.title": "A사 수주", "top0.body": "시사한다"}, ensure_ascii=False)
+    n, _, why = brief.apply_polish(out, lambda t: (seen.append(t), (ans, {"usd": 0.01}, ""))[1], [])
+    assert n == 2 and out["one_line"].startswith("A사가") and out["top3"][0]["title"] == "A사 수주"
+    assert out["top3"][0]["body"] == "원래 글이다"          # 뻔한 말이 든 값은 안 받는다
+    assert "독자" in seen[0] and brief.apply_polish(out, lambda t: (None, {}, "막힘"), [])[2] == "막힘"
