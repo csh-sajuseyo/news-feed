@@ -152,6 +152,18 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/api/subscribe", "/api/unsubscribe"):
             ok, why = push.subscribe(d.get("subscription"), u.path == "/api/subscribe")
             return self.js({"ok": ok, "why": why}, 200 if ok else 400)
+        if u.path == "/api/awkward":   # 줄 안의 「어색해요」 단추 → 공용 모음(다음 다듬기 때 본보기로 쓰임)
+            t = d.get("text")
+            if not isinstance(t, str) or not t.strip():
+                return self.js({"error": "글이 없어요"}, 400)
+            try:
+                sys.path.insert(0, r"C:\CodexProjects\_shared\글다듬기")
+                import 다듬기
+                다듬기.awkward(t, "한숨에")
+            except Exception as e:
+                log(f"어색해 기록 실패: {type(e).__name__}: {e}")
+                return self.js({"ok": False}, 500)
+            return self.js({"ok": True})
         return self.js({"error": "없음"}, 404)
 
 

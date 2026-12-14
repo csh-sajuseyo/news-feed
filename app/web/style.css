@@ -91,3 +91,4 @@ footer .t-meta { margin-top: var(--s2); }
 .tab[data-k]:not([data-k="brief"])::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--cat); margin-right: var(--s2); flex: 0 0 auto; }
 .totop { position: fixed; right: var(--gutter); bottom: calc(var(--s5) + env(safe-area-inset-bottom)); z-index: 3; background: var(--text); color: var(--bg); border-color: var(--text); }
 #view .section-head { padding: 0; }
+.row .awk { margin: 0 0 var(--s2); font-size: var(--fs-meta); }

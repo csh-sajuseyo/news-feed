@@ -282,6 +282,10 @@ def test_server_routes(tmp_path, monkeypatch):
             get("/api/tab?t=../x")
         with pytest.raises(urllib.error.HTTPError):
             get("/../app/keys/vapid.pem")
+        bad = urllib.request.Request(base + "/api/awkward", b'{"text": " "}', {"Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as e:   # 빈 글은 공용 모음에 적지 않는다
+            urllib.request.urlopen(bad, timeout=5)
+        assert e.value.code == 400
         req = urllib.request.Request(base + "/api/subscribe", b'{"subscription": {}}', {"Content-Type": "application/json",
                                      "Origin": "https://evil.example"})
         with pytest.raises(urllib.error.HTTPError):
