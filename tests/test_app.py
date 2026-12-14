@@ -365,3 +365,10 @@ def test_polish_replaces_only_safe_lines(env):
     assert n == 2 and out["one_line"].startswith("A사가") and out["top3"][0]["title"] == "A사 수주"
     assert out["top3"][0]["body"] == "원래 글이다"          # 뻔한 말이 든 값은 안 받는다
     assert "독자" in seen[0] and brief.apply_polish(out, lambda t: (None, {}, "막힘"), [])[2] == "막힘"
+
+
+def test_brief_records_awkward_count():
+    from app import brief
+    bad = {"one_line": "이는 시사하는 바가 크다.", "top3": [], "sections": []}
+    assert brief.awkward_count(bad) >= 1
+    assert brief.awkward_count({"top3": [], "sections": []}) == 0

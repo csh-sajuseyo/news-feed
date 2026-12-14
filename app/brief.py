@@ -296,6 +296,16 @@ def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
     return len(ok), cost or {}, ""
 
 
+def awkward_count(out: dict) -> int | None:
+    """저장할 글 중 공용 문체 검사(_shared 글다듬기 check)에 걸린 글 수. 공용 모듈이 없거나 깨지면 None(잴 수 없음)."""
+    try:
+        sys.path.insert(0, r"C:\CodexProjects\_shared\글다듬기")
+        import 다듬기
+        return sum(1 for t in _texts(out).values() if 다듬기.check(t))
+    except Exception:
+        return None
+
+
 def titles_only(refs: dict[int, dict]) -> dict:
     """AI 없이: 탭마다 최신 제목 3개(제목 그대로, 링크와 함께)."""
     sections = []
@@ -337,7 +347,8 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
         notes.append(f"다듬기 {n}곳" + (f" ({why})" if why else ""))
     day = now.astimezone(KST).date().isoformat()
     b = {"kind": kind, "name": SPEC[kind][3], "day": day, "made_at": iso(now), "made_by": made_by,
-         "usd": cost.get("usd"), "items_in": len(refs), "dropped": dropped, "notes": notes, **out}
+         "usd": cost.get("usd"), "items_in": len(refs), "dropped": dropped, "awkward": awkward_count(out),
+         "notes": notes, **out}
     d = data / "briefs"
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / f"{day}-{kind}.tmp"
