@@ -272,28 +272,47 @@ def call_polish(text: str) -> tuple[str | None, dict, str]:
     return call_ask(text, feature="한숨에_다듬기", max_tokens=6000, model="sonnet")
 
 
+def _flagged(texts: dict[str, str]) -> dict[str, str]:
+    """공용 문체 검사에 걸린 글만 {키: 걸린 규칙 이름들}. 공용 모듈이 없으면 빈 값."""
+    try:
+        sys.path.insert(0, r"C:\CodexProjects\_shared\글다듬기")
+        import 다듬기
+        return {k: ", ".join(r for r, _ in 다듬기.check(t)) for k, t in texts.items() if 다듬기.check(t)}
+    except Exception:
+        return {}
+
+
 def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
-    """초안 글을 Sonnet으로 한 번 더 다듬는다. 키 모양이 같고 VAGUE·베낀 줄이 아닌 값만 받는다. (바꾼 수, 비용, 실패 까닭)"""
-    src = _texts(out)
-    if not src:
-        return 0, {}, ""
-    ans, cost, why = polish(POLISH_RULES + json.dumps(src, ensure_ascii=False, indent=0))
-    v = parse_json(ans or "")
-    if not v:
-        return 0, cost or {}, why or "다듬기 답을 못 읽음"
-    new = {k: re.sub(r"\s+", " ", str(v[k])).strip() for k in src if isinstance(v.get(k), str)}
-    ok = {k: x for k, x in new.items() if x and x != src[k] and len(x) <= len(src[k]) * 1.4 + 10
-          and not vague(x) and not copied(x, titles) and "독자" not in x}
-    for k, x in ok.items():
-        if k == "one_line":
-            out["one_line"] = x
-        elif k.startswith("top"):
-            i, f = k[3:].split(".")
-            out["top3"][int(i)][f] = x
-        else:
-            i, j, f = k[1:].split(".")
-            out["sections"][int(i)]["lines"][int(j)][f] = x
-    return len(ok), cost or {}, ""
+    """초안 글을 Sonnet으로 다듬는다. 키 모양이 같고 VAGUE·베낀 줄이 아닌 값만 받는다. 뒤에도 문체 검사에 걸린 글만 한 번 더. (바꾼 수, 비용, 실패 까닭)"""
+    src, total, usd, why, hint = _texts(out), 0, None, "", ""
+    for rnd in range(2):
+        if not src:
+            break
+        ans, cost, why = polish(POLISH_RULES + hint + json.dumps(src, ensure_ascii=False, indent=0))
+        if cost and cost.get("usd") is not None:
+            usd = (usd or 0) + cost["usd"]
+        v = parse_json(ans or "")
+        if not v:
+            why = why or "다듬기 답을 못 읽음"
+            break
+        new = {k: re.sub(r"\s+", " ", str(v[k])).strip() for k in src if isinstance(v.get(k), str)}
+        ok = {k: x for k, x in new.items() if x and x != src[k] and len(x) <= len(src[k]) * 1.4 + 10
+              and not vague(x) and not copied(x, titles) and "독자" not in x}
+        for k, x in ok.items():
+            if k == "one_line":
+                out["one_line"] = x
+            elif k.startswith("top"):
+                i, f = k[3:].split(".")
+                out["top3"][int(i)][f] = x
+            else:
+                i, j, f = k[1:].split(".")
+                out["sections"][int(i)]["lines"][int(j)][f] = x
+        total += len(ok)
+        bad = _flagged(_texts(out))
+        src = {k: t for k, t in _texts(out).items() if k in bad}
+        hint = "아래 글은 다듬은 뒤에도 문체 검사에 걸렸다. 걸린 규칙: " + "; ".join(f"{k}={r}" for k, r in bad.items()) + ". 그 점을 고쳐 다시 써라.\n"
+        why = ""
+    return total, ({"usd": usd} if usd is not None else {}), why
 
 
 def awkward_count(out: dict) -> int | None:

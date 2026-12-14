@@ -376,3 +376,14 @@ def test_brief_records_awkward_count():
     bad = {"one_line": "이는 시사하는 바가 크다.", "top3": [], "sections": []}
     assert brief.awkward_count(bad) >= 1
     assert brief.awkward_count({"top3": [], "sections": []}) == 0
+
+
+def test_polish_retries_only_flagged_lines():
+    out = {"one_line": "", "sections": [], "top3": [{"title": "가나다라 사업", "body": "이 정책은 시장에 달려 있다", "links": []}]}
+    seen = []
+    def polish(t):
+        seen.append(t)
+        return json.dumps({"top0.body": "시장이 좌우한다" if len(seen) > 1 else "이 정책은 시장 여건에 달려 있다고 볼 수 있다"}, ensure_ascii=False), {"usd": 0.01}, ""
+    n, c, _ = brief.apply_polish(out, polish, [])
+    if brief._flagged({"x": "이 정책은 시장에 달려 있다"}):    # 공용 검사가 있는 PC에서만 두 번째 판을 확인
+        assert len(seen) == 2 and "top0.body=" in seen[1] and out["top3"][0]["body"] == "시장이 좌우한다" and c["usd"] == 0.02
