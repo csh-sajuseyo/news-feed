@@ -1,5 +1,6 @@
 """NEWS_FEED_AI off (default): no Claude client at all, Upbit notice rows keep source/id/title/coins/published_at."""
 import json
+from datetime import datetime, timedelta, timezone
 
 from news_feed.collector import Collector, load_config, rule_coins
 from news_feed.sources import Fetcher, RawItem
@@ -33,8 +34,9 @@ def test_ai_off_collects_notice_rows_without_claude(tmp_path):
     (tmp_path / "briefs.jsonl").write_text(json.dumps({"id": "old", "slot": "x"}) + "\n", encoding="utf-8")
     cfg = {"api_key": "fake-key", "base_url": None, "model": "claude-haiku-5-5", "cap": 1.0, "interval": 300,
            "ai": False, "brief_times": ["08:20"], "shared_dir": ""}
+    pub = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")  # 고정 날짜는 시간이 지나면 낡은 글로 걸러진다
     it = RawItem("Upbit", "upbit_notice", "리추얼(RITUAL) KRW 마켓 디지털 자산 추가",
-                 "https://upbit.com/service_center/notice?id=1", "2026-12-12T03:49:59+00:00", group="exchange")
+                 "https://upbit.com/service_center/notice?id=1", pub, group="exchange")
     col = Collector(cfg, data_dir=tmp_path, fetcher=FakeFetcher([it]), macro=False)
     assert col.classifier is col.briefer is col.summarizer is col.weekly is None
     s = col.run_once({"Upbit"})
@@ -47,7 +49,7 @@ def test_ai_off_collects_notice_rows_without_claude(tmp_path):
     item = feed["items"][0]
     assert {k: item[k] for k in ("source", "id", "title", "coins", "published_at")} == {
         "source": "Upbit", "id": it.id, "title": it.title, "coins": ["RITUAL"],
-        "published_at": "2026-12-12T03:49:59+00:00"}
+        "published_at": pub}
 
 
 def test_collect_only_named_sources():
