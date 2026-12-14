@@ -31,14 +31,14 @@ footer .t-meta { margin-top: var(--s2); }
 /* ── v4 구분(12-13 성현님 「깔끔한데 구분이 안 간다」): 글자 4단계 · 분야 색 · 간격 · 핵심 3개 판 ──
    섹션 20/700 분야 색 · 기사 제목 17/600 두 줄 · 요약 16/400 두 줄(누르면 펼침) · 출처 14/500(시스템 최소) */
 [data-app="숨"] { --lh-row: 1.5; --row-pad: 10px; --section-gap: 32px; }
-.sec-title { font-size: 1.25rem; line-height: 1.35; font-weight: 700; color: var(--cat, var(--text)); }
+.sec-title { font-size: 1.375rem; line-height: 1.35; font-weight: 700; color: var(--cat, var(--text)); }
 [data-k="ai"] { --cat: #1D5BB8; } [data-k="estate"] { --cat: #9A4D12; } [data-k="econ"] { --cat: #23704F; }
 [data-k="edu"] { --cat: #7A5F00; } [data-k="world"] { --cat: #A1365C; }
 [data-theme="dark"] [data-k="ai"] { --cat: #86AEF0; } [data-theme="dark"] [data-k="estate"] { --cat: #E8A465; }
 [data-theme="dark"] [data-k="econ"] { --cat: #6CC59B; } [data-theme="dark"] [data-k="edu"] { --cat: #D8BD5A; }
 [data-theme="dark"] [data-k="world"] { --cat: #EE96B4; }
 .row-title, .row-lead { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.row-lead { color: var(--sub); font-weight: 400; }
+.row-lead { color: var(--sub); font-weight: 400; font-size: var(--fs-body); line-height: var(--lh-body); }   /* 기사 요약은 17px 아래로 내리지 않는다 */
 [aria-expanded="true"] .row-title, [aria-expanded="true"] .row-lead { -webkit-line-clamp: unset; overflow: visible; }
 #view .rows, .changes .rows { border-top: 0; }
 #view .row:last-child, .changes .row:last-child { border-bottom: 0; }
@@ -62,3 +62,32 @@ footer .t-meta { margin-top: var(--s2); }
 /* 시안 B 색 띠형: 카드 없이 왼쪽 얇은 분야 색 띠 + 넓은 간격 */
 [data-look="b"] #view .section[data-k] { border-left: 3px solid var(--cat); padding-left: var(--s4); margin-top: var(--s8); }
 [data-look="b"] #view .section:not([data-k]) { margin-top: var(--s8); }
+
+/* ── v7 층위(12-14): 주인공 = 오늘의 브리핑 · 섹션은 접고 펴기 · 기사 이전/다음 · 분야 색 점 ── */
+.hero-card { padding: var(--s5); border-top: 4px solid var(--accent); }
+.hero-tag { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
+.hero-tag .tag { font-size: var(--fs-meta); letter-spacing: 0.02em; }
+.hero-line { font-size: 1.75rem; line-height: 1.35; font-weight: 650; letter-spacing: -0.02em; text-wrap: balance; margin-bottom: var(--s5); }
+.hero-sub { font-size: var(--fs-row); line-height: var(--lh-row); font-weight: 600; color: var(--sub); margin: 0 0 var(--s1); padding-top: var(--s4); border-top: var(--line-w) solid color-mix(in srgb, var(--accent) 22%, transparent); }
+.hero-line + .hero-sub { margin-top: 0; }
+.hero-card .item:first-child { padding-top: var(--s3); } .hero-card .item:first-child::before { top: var(--s3); }
+.hero-card .item-title { font-size: var(--fs-head); line-height: var(--lh-head); }
+.hero-card .item-body { font-size: var(--fs-body); }
+.hero-card .src a { font-weight: 650; }
+
+.sec-toggle { display: flex; width: 100%; min-height: var(--tap); align-items: center; gap: var(--s3); border: 0; background: none; padding: 0; margin: 0;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.section-head .sec-title { flex: 1; }
+.sec-toggle .count-chip { margin-left: auto; padding: 0 var(--s2); border-radius: 999px; background: var(--bg); color: var(--sub); }
+.sec-toggle .chev { stroke: var(--cat, var(--sub)); }
+[data-look="a"] #view .section-head .sec-title { display: flex; }
+.foldbar { display: flex; justify-content: flex-end; margin-top: var(--s2); }
+.row { scroll-margin-top: calc(var(--tap) * 2 + var(--s4)); }
+
+.pager { display: flex; gap: var(--s2); padding: var(--s2) 0 var(--s3); }
+.pager .btn { flex: 1; }
+.pager .btn:disabled { opacity: .5; }
+
+.tab[data-k]:not([data-k="brief"])::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--cat); margin-right: var(--s2); flex: 0 0 auto; }
+.totop { position: fixed; right: var(--gutter); bottom: calc(var(--s5) + env(safe-area-inset-bottom)); z-index: 3; background: var(--text); color: var(--bg); border-color: var(--text); }
+#view .section-head { padding: 0; }
