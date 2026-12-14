@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v9';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v10';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -194,11 +194,16 @@ function showBrief() {
   syncFold();
 }
 
+// 서버에 안 닿을 때: 안내 + 다시 시도 단추
+const offline = (retry) => el('div', { class: 'empty' },
+  el('p', { text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' }),
+  el('button', { class: 'btn', type: 'button', on: retry, text: '다시 시도' }));
+
 async function showTab(tab) {
   const v = $('#view'), name = (META.tabs.find((t) => t.key === tab) || {}).name || tab;
   v.replaceChildren(el('p', { class: 'empty', text: '불러오는 중…' }));
   let d;
-  try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(el('p', { class: 'empty', text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' })); return; }
+  try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(offline(() => showTab(tab))); return; }
   stale();
   v.replaceChildren(foldbar(), ...d.briefs.map((s) => fold(`${name} · ${kindName(s.kind)} 판 정리`, hm(s.made_at),
     el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, seenBefore(urlsOf(l.links)) ? '이미 봄' : ''))), { 'data-k': tab })));
@@ -273,7 +278,7 @@ async function start() {
   try {
     [META, BRIEFS] = await Promise.all([get('/api/meta'), get('/api/briefs').then((r) => r.briefs)]);
   } catch {
-    $('#top').replaceChildren(el('p', { class: 'empty', text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' }));
+    $('#top').replaceChildren(offline(start));
     $('#view').replaceChildren();
     return;
   }
