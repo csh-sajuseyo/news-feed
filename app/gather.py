@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -175,6 +176,9 @@ def tab_items(tab: str, hours: float = 48, limit: int = 60, now: datetime | None
     since = iso(now - timedelta(hours=hours))
     rows = [r for r in read_tail(items_file(data), MAX_LINES) if r.get("tab") == tab]
     rows += [r for r in event_rows(events) if r["tab"] == tab]
+    rows = [{**r, "title": html.unescape(r["title"])} for r in rows]          # 피드에서 &quot; 가 그대로 온 제목(12-15 화면에 날것)
+    if tab == "ai":                                                          # IT 종합지의 AI와 상관없는 기사는 AI 칸에서 뺌
+        rows = [r for r in rows if r["source"] in config.AI_NATIVE or config.AI_WORDS.search(r["title"] + " " + r.get("summary", ""))]
     rows = [r for r in rows if since <= (r.get("published_at") or "") <= iso(now + timedelta(minutes=10))]
     rows.sort(key=lambda r: r["published_at"], reverse=True)
     seen, groups = set(), []                             # groups: (grams, 대표 줄, 묶인 언론들)

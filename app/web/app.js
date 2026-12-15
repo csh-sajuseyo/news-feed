@@ -154,7 +154,7 @@ function showTop() {
   top.replaceChildren(el('section', { class: 'section top3 hero-card' },
     el('div', { class: 'hero-tag' }, el('span', { class: 'tag', text: '오늘의 브리핑' }), el('span', { class: 't-meta', text: `${kindName(KIND)} 판 ${hm(b.made_at)}` })),
     b.one_line ? el('p', { class: 'hero-line', text: b.one_line }) : null,
-    el('h2', { class: 'hero-sub', text: '핵심 소식 3가지' }), ol));
+    el('h2', { class: 'hero-sub', text: `핵심 소식 ${items.length}가지` }), ol));
   // 지난 판과 달라진 것: 지난 판에 없던 기사로 만든 줄
   const p = prevOf(b);
   if (p) {

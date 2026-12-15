@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 from news_feed.sources import Feed
 
@@ -73,6 +74,10 @@ APP_FEEDS: tuple[Feed, ...] = (
     Feed("파이낸셜뉴스 국제", "https://www.fnnews.com/rss/r20/fn_realnews_international.xml", "world", 0.8, "ko", "kr", "경제지"),
 )
 WORLD_EVENT_SOURCES = ("Hankyung World", "Newsis World")   # 기존 수집기에서 🌏 로 보내는 출처
+# AI 칸: 이 출처는 AI 글만 올리니 그대로, 나머지(IT 종합지)는 제목·설명에 아래 낱말이 있을 때만 보임(12-15 「AI」 칸에 사조그룹·이스타항공 기사)
+AI_NATIVE = ("Simon Willison", "Hacker News", "OpenAI", "Google DeepMind", "Google AI", "Hugging Face", "Claude Code",
+             "과기정통부", "AI타임스", "아주경제 AI")
+AI_WORDS = re.compile(r"(?<![A-Za-z])(AI|GPU|HBM|LLM|SW)(?![A-Za-z])|인공지능|에이전트|GPT|생성형|오픈AI|앤트로픽|엔비디아|제미나이|클로드|딥시크|반도체|데이터센터|로봇|자율주행|해킹|개인정보|보안|클라우드|양자|소프트웨어|알고리즘|빅테크")
 ESTATE_WORDS = ("부동산", "아파트", "집값", "전세", "월세", "청약", "분양", "주택", "재건축", "재개발", "공시가")
 
 GATHER_EVERY_MIN = 15
