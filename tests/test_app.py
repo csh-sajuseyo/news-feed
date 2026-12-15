@@ -433,7 +433,7 @@ def test_word_push_follow_mute_and_daily_cap(tmp_path):
     sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": push.b64u(pub), "auth": push.b64u(b"0123456789abcdef")}}
     kst = timezone(timedelta(hours=9))
     now = datetime(2026, 12, 15, 9, 0, tzinfo=kst)
-    tab = config.TAB_KEYS[0]
+    tab = next(t for t in config.TAB_KEYS if t != "ai")   # AI 칸은 AI 무관 기사를 뺌
     rows = [{"id": f"i{i}", "tab": tab, "title": t, "url": f"https://x.example/{i}", "source": f"s{i}",
              "published_at": (now - timedelta(minutes=10 * (i + 1))).astimezone(timezone.utc).isoformat(timespec="seconds")}
             for i, t in enumerate(["마포구 재개발 승인", "연예 소식 마포 나들이", "서울 날씨 맑음"])]
