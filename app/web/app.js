@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v12';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v13';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -100,8 +100,10 @@ async function flagAwkward(btn, text) {   // 어색한 글을 한 번 눌러 알
   btn.disabled = true;
   try {
     const r = await fetch('/api/awkward', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
-    btn.textContent = r.ok ? '알려 주셨어요. 고맙습니다' : '보내지 못했어요';
-  } catch { btn.textContent = '보내지 못했어요'; }
+    if (r.ok) { btn.textContent = '알려 주셨어요. 고맙습니다'; return; }
+  } catch { /* 연결 끊김: 아래에서 다시 누를 수 있게 */ }
+  btn.disabled = false;
+  btn.textContent = '보내지 못했어요 · 다시 누르기';
 }
 
 function row(title, links, more, mark) {
