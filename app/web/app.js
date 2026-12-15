@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v13';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v15';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -161,6 +161,7 @@ function showTop() {
     const urls = urlsOf(it.links), seen = seenBefore(urls);
     const li = el('li', { class: 'item', 'data-read': seen ? 'read' : null, 'data-urls': urls.join(' ') },
       el('h3', { class: 'item-title', text: it.title }), it.body ? el('p', { class: 'item-body', text: it.body }) : null,
+      it.follow ? el('p', { class: 'follow' }, el('b', { text: `${it.follow.when} 판에 나온 소식 · ` }), `「${it.follow.was}」 → 이후: ${it.follow.now}`) : null,
       el('div', { class: 'src' }, el('span', { text: srcText(it.links) + (seen ? ' · 이미 봄' : '') }),
         el('a', { href: safe(it.links[0] && it.links[0].url), target: '_blank', rel: 'noopener', text: origWord() })));
     return li;

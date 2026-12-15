@@ -102,3 +102,5 @@ footer .t-meta { margin-top: var(--s2); }
 .today .events li { border-top: var(--line-w) solid var(--line); }
 .today .events a { display: flex; align-items: center; gap: var(--item-gap); }
 .today .events .t-meta { flex: 0 0 5.5rem; }
+
+.follow { margin: var(--s1) 0 var(--s2); padding-left: var(--s3); border-left: 3px solid var(--accent); font-size: .9em; color: var(--sub); }

@@ -399,3 +399,18 @@ def test_polish_retries_only_flagged_lines():
     n, c, _ = brief.apply_polish(out, polish, [])
     if brief._flagged({"x": "이 정책은 시장에 달려 있다"}):    # 공용 검사가 있는 PC에서만 두 번째 판을 확인
         assert len(seen) == 2 and "top0.body=" in seen[1] and out["top3"][0]["body"] == "시장이 좌우한다" and c["usd"] == 0.02
+
+
+def test_follow_only_valid_and_checked(env):
+    data, ev, st = env
+    refs, _ = brief.collect_input("evening", NOW, data, ev)
+    n = next(iter(refs))
+    def one(f):
+        top = [{"title": "서울 전셋값 3주째 상승", "body": "구청이 집계한 전셋값이 올랐다.", "r": [n], "follow": f}]
+        return brief.clean({"sections": [], "top3": top}, refs, "evening", ("12-14 저녁", ["서울 전셋값 오름"]))[0]["top3"][0]
+    ok = one({"p": 1, "now": "이틀째 오르며 상승 폭이 0.1%p 커졌다"})
+    assert ok["follow"] == {"when": "12-14 저녁", "was": "서울 전셋값 오름", "now": "이틀째 오르며 상승 폭이 0.1%p 커졌다"}
+    for bad in ({"p": 2, "now": "이틀째 오르며 상승 폭이 커졌다"}, {"p": 1, "now": "짧음"}, {"p": "1", "now": "이틀째 오르며 상승 폭이 커졌다"}, "x"):
+        assert "follow" not in one(bad)
+    assert "P1. 서울 전셋값 오름" in brief.prompt("evening", [], NOW, ["서울 전셋값 오름"])
+    assert "지난 판 핵심" not in brief.prompt("evening", [], NOW)
