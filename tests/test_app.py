@@ -480,3 +480,18 @@ def test_explain_caps_and_caches(tmp_path):
 def test_relative_time_is_vague():
     from app import brief
     assert brief.vague("방금 전(0시간 전) 달러가 올랐다") and brief.vague("3시간 전 밀렸다") and not brief.vague("15일 밤 달러가 올랐다")
+
+def test_screen_text_clean(tmp_path):
+    """12-15 사용자 눈 점검에서 본 나쁜 예: 제목의 &quot; 날것, AI 칸에 AI와 무관한 IT지 기사, 「3가지」 고정 글."""
+    t = (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
+    gather._events_cache["path"] = None
+    rows = [{"id": "a", "tab": "ai", "source": "블로터", "title": "사조그룹, 계열사 지분 재편 속도…사조대림 역할 확대", "url": "https://a", "published_at": t},
+            {"id": "b", "tab": "ai", "source": "전자신문", "title": "곤룡포 시계부터 판옥선 블록까지…와디즈 'K헤리티지' 펀딩액 2배", "url": "https://b", "published_at": t},
+            {"id": "c", "tab": "ai", "source": "블로터", "title": "HD현대일렉트릭, AI 전력망 정조준", "url": "https://c", "published_at": t},
+            {"id": "d", "tab": "ai", "source": "AI타임스", "title": "메리엄-웹스터, 올해의 단어는 '에이전시'", "url": "https://d", "published_at": t},
+            {"id": "e", "tab": "econ", "source": "아주경제", "title": "&quot;엔비디아, 빅테크에 결제 유예&quot;", "url": "https://e", "published_at": t}]
+    (tmp_path / "items.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    ev = tmp_path / "none.jsonl"
+    assert sorted(r["id"] for r in gather.tab_items("ai", now=NOW, data=tmp_path, events=ev)) == ["c", "d"]
+    assert gather.tab_items("econ", now=NOW, data=tmp_path, events=ev)[0]["title"] == '"엔비디아, 빅테크에 결제 유예"'
+    assert "핵심 소식 3가지" not in (Path(config.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
