@@ -104,3 +104,9 @@ footer .t-meta { margin-top: var(--s2); }
 .today .events .t-meta { flex: 0 0 5.5rem; }
 
 .follow { margin: var(--s1) 0 var(--s2); padding-left: var(--s3); border-left: 3px solid var(--accent); font-size: .9em; color: var(--sub); }
+
+.words { margin-top: var(--s2); }
+.words summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; }
+#words { text-align: left; margin-top: var(--s2); }
+#words input { width: 100%; min-height: var(--tap); margin-top: var(--s2); padding: 0 var(--s3); font: inherit; color: var(--text); background: var(--surface); border: var(--line-w) solid var(--line-strong); border-radius: var(--radius-btn); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }

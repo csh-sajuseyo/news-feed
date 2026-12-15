@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v15';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v16';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -66,7 +66,11 @@ function srcText(links) {
 }
 const origWord = () => (OFFLINE ? '원문(연결되면 열려요)' : '원문 ›');
 const keyOf = (name) => (META.tabs.find((t) => t.name === name) || {}).key || null;   // 분야 색(style.css [data-k])
-const FOLD = (() => { try { return JSON.parse(localStorage.getItem('fold') || '{}'); } catch { return {}; } })();   // 접어 둔 섹션(기기 저장, 안 돼도 앱은 산다)
+const WORDS = (() => { try { const w = JSON.parse(localStorage.getItem('words') || '{}'); return { f: w.f || [], m: w.m || [] }; } catch { return { f: [], m: [] }; } })();   // 따라가기(f)·빼기(m) 낱말(기기 저장)
+const saveWords = () => { try { localStorage.setItem('words', JSON.stringify(WORDS)); } catch { /* 저장 불가: 이번만 기억 */ } };
+const hasWord = (list, ...txt) => { const t = txt.join(' ').toLowerCase(); return list.some((w) => t.includes(w)); };
+const muted = (...txt) => hasWord(WORDS.m, ...txt);
+const FOLD = (()  => { try { return JSON.parse(localStorage.getItem('fold') || '{}'); } catch { return {}; } })();   // 접어 둔 섹션(기기 저장, 안 돼도 앱은 산다)
 const saveFold = () => { try { localStorage.setItem('fold', JSON.stringify(FOLD)); } catch { /* 저장 불가: 이번만 기억 */ } };
 // 접을 수 있는 섹션: 제목 줄 전체가 버튼, 뒤 목록을 접고 펴고, 접힘을 기억
 function fold(title, meta, list, attrs) {
@@ -135,10 +139,10 @@ const kindName = (k) => (KINDS.find(([x]) => x === k) || [k, k])[1];
 
 // 세 가지 핵심 소식: 검사에서 빠졌거나 top3가 없던 판은 분야 줄(같은 기사 제외)로 셋을 채운다
 function pickTop(b) {
-  const items = (b.top3 || []).slice(0, 3), used = new Set(items.flatMap((it) => urlsOf(it.links)));
+  const items = (b.top3 || []).filter((it) => !muted(it.title, it.body)).slice(0, 3), used = new Set(items.flatMap((it) => urlsOf(it.links)));
   for (const s of b.sections) {
     if (items.length >= 3) break;
-    const l = s.lines.find((x) => !urlsOf(x.links).some((u) => used.has(u)));
+    const l = s.lines.find((x) => !muted(x.t, x.s) && !urlsOf(x.links).some((u) => used.has(u)));
     if (!l) continue;
     items.push({ title: l.t, body: l.s, links: l.links });
     urlsOf(l.links).forEach((u) => used.add(u));
@@ -217,8 +221,13 @@ function showBrief() {
   const p = prevOf(b);
   const before = new Set(p ? p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))) : []);
   const mark = (links) => { const u = urlsOf(links); return seenBefore(u) ? '이미 봄' : p && !u.some((x) => before.has(x)) ? '새' : ''; };
-  v.replaceChildren(foldbar(), ...b.sections.map((s) => fold(s.name, `${s.lines.length}건`,
-    el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, mark(l.links)))), { 'data-k': keyOf(s.name) })));
+  const mine = (l) => hasWord(WORDS.f, l.t, l.s);
+  v.replaceChildren(foldbar(), ...b.sections.map((s) => {
+    const all = s.lines.filter((l) => !muted(l.t, l.s)), hid = s.lines.length - all.length;
+    const lines = [...all.filter(mine), ...all.filter((l) => !mine(l))];   // 따라가는 낱말이 든 줄을 위로
+    return fold(s.name, `${lines.length}건${hid ? ` · ${hid}개 뺌` : ''}`,
+      el('ul', { class: 'rows' }, ...lines.map((l) => row(l.t, l.links, l.s, mark(l.links) || (mine(l) ? '내 낱말' : '')))), { 'data-k': keyOf(s.name) });
+  }));
   if (b.signals && b.signals.length) v.append(fold('기술 신호', '한톨에로 보냄',
     el('ul', { class: 'rows' }, ...b.signals.map((s) => row(s.title, [{ source: s.source, url: s.url, title: s.headline || s.title }], s.gist, mark([{ url: s.url }]))))));
   if (b.next_watch && b.next_watch.length) v.append(fold('다음 주 볼 신호', '',
@@ -228,6 +237,17 @@ function showBrief() {
     [`${kindName(KIND)} 판 끝`, by, `뻔한 줄 ${b.dropped || 0}개 거름`, NEXT[KIND] && `다음 ${NEXT[KIND]}`].filter(Boolean).join(' · ')));
   v.querySelectorAll('[data-urls]').forEach((e) => watch.observe(e));
   syncFold();
+}
+
+function wordsBox() {
+  const box = $('#words'), inp = el('input', { type: 'text', maxlength: '12', placeholder: '낱말 하나(예: 마포, 연예)', 'aria-label': '낱말' });
+  const add = (k) => { const w = inp.value.trim().toLowerCase(); if (!w || WORDS.f.length + WORDS.m.length >= 20) return;
+    WORDS.f = WORDS.f.filter((x) => x !== w); WORDS.m = WORDS.m.filter((x) => x !== w); WORDS[k].push(w); saveWords(); wordsBox(); route(); showTop(); };
+  const chip = (k, w) => el('button', { class: 'btn chip', type: 'button', 'aria-label': `${w} 지우기`, text: `${k === 'f' ? '따라가기' : '뺌'} · ${w} ✕`,
+    on: () => { WORDS[k] = WORDS[k].filter((x) => x !== w); saveWords(); wordsBox(); route(); showTop(); } });
+  box.replaceChildren(el('p', { class: 't-meta', text: '낱말을 넣고 「따라가기」를 누르면 그 낱말이 든 소식이 위로, 「빼기」를 누르면 안 보여요. 이 폰에만 저장돼요.' }),
+    inp, el('div', { class: 'chips' }, el('button', { class: 'btn', type: 'button', text: '따라가기', on: () => add('f') }), el('button', { class: 'btn', type: 'button', text: '빼기', on: () => add('m') })),
+    el('div', { class: 'chips' }, ...WORDS.f.map((w) => chip('f', w)), ...WORDS.m.map((w) => chip('m', w))));
 }
 
 // 서버에 안 닿을 때: 안내 + 다시 시도 단추
@@ -242,10 +262,10 @@ async function showTab(tab) {
   try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(offline(() => showTab(tab))); return; }
   stale();
   v.replaceChildren(foldbar(), ...d.briefs.map((s) => fold(`${name} · ${kindName(s.kind)} 판 정리`, hm(s.made_at),
-    el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, seenBefore(urlsOf(l.links)) ? '이미 봄' : ''))), { 'data-k': tab })));
+    el('ul', { class: 'rows' }, ...s.lines.filter((l) => !muted(l.t, l.s)).map((l) => row(l.t, l.links, l.s, seenBefore(urlsOf(l.links)) ? '이미 봄' : ''))), { 'data-k': tab })));
   const fresh = (r) => LAST && new Date(r.published_at) > LAST && !SEEN[r.url];
   v.append(fold('최신 제목', `${d.items.length}건`,
-    d.items.length ? el('ul', { class: 'rows' }, ...d.items.map((r) => {
+    d.items.length ? el('ul', { class: 'rows' }, ...d.items.filter((r) => !muted(r.ko, r.title)).map((r) => {
       const meta = `${r.source} · ${when(r.published_at)}`;
       const others = (r.others || []).map((o) => ({ source: o.source, url: o.url, title: o.title }));   // 같은 사건을 쓴 다른 언론(펼치면 링크)
       const li = row(r.ko || r.title, [{ source: meta, url: r.url, title: r.title }, ...others], r.ko ? ' ' : '', fresh(r) ? '새' : SEEN[r.url] ? '이미 봄' : '');
@@ -324,6 +344,7 @@ async function start() {
   $('#appname').textContent = META.name;
   $('#tabs').replaceChildren(el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': 'brief', text: '브리핑', on: () => { history.replaceState(null, '', location.pathname + location.search); route(); } }),
     ...META.tabs.map((t) => el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': t.key, text: t.name, on: () => { location.hash = t.key; } })));
+  wordsBox();
   $('#ver').textContent = `판 ${VER} · 자료 ${hm(META.gathered_at)}`;
   if (META.ver && META.ver !== VER) $('#newver').hidden = false;
   pick(new URLSearchParams(location.search).get('b') || sessionStorage.getItem('kind') || '');
