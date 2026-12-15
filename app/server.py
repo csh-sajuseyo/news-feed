@@ -220,6 +220,12 @@ class H(BaseHTTPRequestHandler):
                 log(f"어색해 기록 실패: {type(e).__name__}: {e}")
                 return self.js({"ok": False}, 500)
             return self.js({"ok": True})
+        if u.path == "/api/explain":   # 「쉽게 풀어 줘」: 줄 하나를 쉬운 말 3줄로(AI 소액, 하루 상한)
+            t = d.get("text")
+            if not isinstance(t, str) or not t.strip():
+                return self.js({"error": "글이 없어요"}, 400)
+            out, why = brief.explain(t.strip())
+            return self.js({"text": out} if out else {"error": why}, 200 if out else 503)
         return self.js({"error": "없음"}, 404)
 
 

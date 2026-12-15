@@ -110,3 +110,5 @@ footer .t-meta { margin-top: var(--s2); }
 #words { text-align: left; margin-top: var(--s2); }
 #words input { width: 100%; min-height: var(--tap); margin-top: var(--s2); padding: 0 var(--s3); font: inherit; color: var(--text); background: var(--surface); border: var(--line-w) solid var(--line-strong); border-radius: var(--radius-btn); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+
+.row .explain { margin: 0 0 var(--s2); white-space: pre-line; font-size: var(--fs-meta); }

@@ -537,3 +537,40 @@ def translate(data: Path | None = None, events: Path | None = None, now: datetim
         tmp.write_text(json.dumps(have, ensure_ascii=False), encoding="utf-8")
         tmp.replace(f)
     return n, why
+
+
+# ── 「쉽게 풀어 줘」 ─────────────────────────────────────────────────────
+EXPLAIN_DAILY_CAP = 20      # 하루에 새로 AI에 묻는 수(같은 글은 저장해 둔 풀이를 다시 보여 주니 세지 않음)
+
+
+def explain(text: str, data: Path | None = None, ask=None, today: str | None = None) -> tuple[str | None, str]:
+    """어려운 줄을 쉬운 말 3줄로. (풀이, 못 한 까닭). 한 번 푼 글은 저장해 두고 다시 묻지 않는다."""
+    path = (data or config.DATA) / "explain.json"
+    day = today or datetime.now(timezone(timedelta(hours=9))).date().isoformat()
+    try:
+        st = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    if st.get("day") != day:
+        st = {"day": day, "n": 0, "done": {}}
+    key = hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+    if key in st["done"]:
+        return st["done"][key], ""
+    if st["n"] >= EXPLAIN_DAILY_CAP:
+        return None, "오늘 풀이는 여기까지예요. 내일 다시 눌러 주세요"
+    q = ("아래 뉴스 글에서 어려운 말(경제·금융·기술 용어)을 모르는 사람도 알게 풀어 쓴다. "
+         "딱 3줄, 한 줄에 한 문장, 일상에서 쓰는 쉬운 말로. 줄 앞에 기호·번호·별표를 붙이지 않는다. 글에 없는 사실은 보태지 않는다.\n\n" + text[:1200])
+    ans, _cost, why = (ask or call_ask)(q, timeout=120, feature="한숨에_쉽게풀기", max_tokens=300)
+    lines = [re.sub(r"^[\s\-*•\d.)]+", "", x).replace("**", "").strip() for x in (ans or "").splitlines()]
+    lines = [x for x in lines if x][:3]
+    if not lines:
+        return None, "풀이를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요"
+    out = "\n".join(lines)
+    st["n"] += 1
+    st["done"][key] = out
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return out, ""

@@ -459,3 +459,20 @@ def test_word_push_follow_mute_and_daily_cap(tmp_path):
     assert push.word_push(now, **kw) == "보냄 1" and len(sent) == 1            # 「연예」 든 줄은 빼고 한 건
     assert push.word_push(now, **kw) == "보냄 0"                               # 같은 줄은 다시 안 보냄
     assert push.word_push(now, **kw) == "보냄 0"
+
+
+def test_explain_caps_and_caches(tmp_path):
+    from app import brief
+    n = []
+    def ask(q, **k):
+        n.append(1)
+        return "- 첫째 줄\n**둘째 줄**\n셋째 줄\n넷째 줄", {}, ""
+    out, _ = brief.explain("금리 인상", tmp_path, ask, "2026-12-16")
+    assert out == "첫째 줄\n둘째 줄\n셋째 줄"
+    assert brief.explain("금리 인상", tmp_path, ask, "2026-12-16")[0] == out and len(n) == 1   # 같은 글은 다시 묻지 않음
+    for i in range(brief.EXPLAIN_DAILY_CAP):
+        brief.explain(f"글{i}", tmp_path, ask, "2026-12-16")
+    out, why = brief.explain("새 글", tmp_path, ask, "2026-12-16")
+    assert out is None and "내일" in why
+    assert brief.explain("새 글", tmp_path, ask, "2026-12-17")[0]   # 날이 바뀌면 다시
+    assert brief.explain("빈 답", tmp_path, lambda q, **k: ("", {}, "x"), "2026-12-18")[0] is None

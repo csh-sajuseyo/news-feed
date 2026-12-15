@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v21';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v22';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -138,6 +138,22 @@ async function flagAwkward(btn, text) {   // 어색한 글을 한 번 눌러 알
   btn.textContent = '보내지 못했어요 · 다시 누르기';
 }
 
+async function explainIt(btn, box, text) {   // 어려운 줄을 쉬운 말 3줄로(서버가 AI에 묻고 하루 상한을 지킴)
+  btn.disabled = true; btn.textContent = '푸는 중…';
+  try {
+    const r = await fetch('/api/explain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    const d = await r.json();
+    if (r.ok && d.text) { box.textContent = d.text; box.hidden = false; btn.remove(); return; }
+    box.textContent = d.error || '풀이를 만들지 못했어요'; box.hidden = false;
+  } catch { box.textContent = '연결이 끊겼어요. 잠시 뒤 다시 눌러 주세요'; box.hidden = false; }
+  btn.disabled = false; btn.textContent = '쉽게 풀어 줘';
+}
+
+function explainPair(title, more) {
+  const box = el('p', { class: 'explain', hidden: '' });
+  return [el('button', { class: 'btn awk', type: 'button', text: '쉽게 풀어 줘', on: (e) => explainIt(e.currentTarget, box, `${title} ${more}`) }), box];
+}
+
 function row(title, links, more, mark) {
   const urls = urlsOf(links);
   const state = mark === '이미 봄' ? 'read' : mark === '새' ? 'new' : null;
@@ -156,6 +172,7 @@ function row(title, links, more, mark) {
     el('ul', {}, ...links.map((k) => el('li', {}, el('a', { class: 'orig', href: safe(k.url), target: '_blank', rel: 'noopener' },
       el('span', { text: k.title || k.source }), el('span', { class: 't-meta', text: `${k.source} · ${origWord()}` }))))),
     laterBtn(title, links),
+    ...(more && more.trim() ? explainPair(title, more) : []),
     more && more.trim() ? el('button', { class: 'btn awk', type: 'button', text: '문장이 어색해요', on: (e) => flagAwkward(e.currentTarget, `${title} ${more}`) }) : null,
     el('div', { class: 'pager' }, el('button', { class: 'btn', type: 'button', 'data-step': '-1', text: '‹ 이전' }), el('button', { class: 'btn', type: 'button', 'data-step': '1', text: '다음 기사 ›' }))));
   return li;
