@@ -152,6 +152,18 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/api/subscribe", "/api/unsubscribe"):
             ok, why = push.subscribe(d.get("subscription"), u.path == "/api/subscribe")
             return self.js({"ok": ok, "why": why}, 200 if ok else 400)
+        if u.path == "/api/awkward":   # 줄 안의 「어색해요」 단추 → 공용 모음(다음 다듬기 때 본보기로 쓰임)
+            t = d.get("text")
+            if not isinstance(t, str) or not t.strip():
+                return self.js({"error": "글이 없어요"}, 400)
+            try:
+                sys.path.insert(0, r"C:\CodexProjects\_shared\글다듬기")
+                import 다듬기
+                다듬기.awkward(t, "한숨에")
+            except Exception as e:
+                log(f"어색해 기록 실패: {type(e).__name__}: {e}")
+                return self.js({"ok": False}, 500)
+            return self.js({"ok": True})
         return self.js({"error": "없음"}, 404)
 
 
@@ -201,7 +213,7 @@ def run_brief(kind: str) -> None:
     if not _busy.acquire(blocking=False):
         return
     try:
-        b = brief.make(kind)
+        b = brief.make(kind, polish=brief.call_polish)
         log(f"브리핑 {kind}: {b['made_by']} · 기사 {b['items_in']} · 탭 {len(b['sections'])} · 버림 {b['dropped']}"
             + (f" · ${b['usd']}" if b.get("usd") is not None else "") + (f" · {' / '.join(b['notes'])}" if b["notes"] else ""))
     except Exception as e:
@@ -264,7 +276,7 @@ def main() -> None:
     if "--brief" in sys.argv:
         kind = sys.argv[sys.argv.index("--brief") + 1]
         skip = (lambda t: (None, {}, "로컬 지정")) if "--local" in sys.argv else brief.call_ask   # --local: API 없이(상한 닿은 날 시험용)
-        b = brief.make(kind, ask=skip)
+        b = brief.make(kind, ask=skip, polish=None if "--local" in sys.argv else brief.call_polish)
         print(json.dumps({k: b[k] for k in ("kind", "made_by", "items_in", "dropped", "notes", "usd")}, ensure_ascii=False))
         return
     if "--gather" in sys.argv:

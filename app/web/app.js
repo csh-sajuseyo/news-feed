@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v7';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v10';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -95,6 +95,14 @@ function step(b, d) {         // 펼친 기사에서 이전·다음 기사로(�
 const head = (title, meta) => el('div', { class: 'section-head' }, el('h2', { class: 't-head sec-title', text: title }), meta ? el('span', { class: 't-meta', text: meta }) : null);
 
 // 목록 줄 하나. 요약이 있거나 기사가 여럿이면 제목 줄이 펼치기 버튼, 아니면 줄 전체가 원문 링크.
+async function flagAwkward(btn, text) {   // 어색한 글을 한 번 눌러 알림(서버가 공용 모음에 적음)
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/awkward', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    btn.textContent = r.ok ? '알려 주셨어요. 고맙습니다' : '보내지 못했어요';
+  } catch { btn.textContent = '보내지 못했어요'; }
+}
+
 function row(title, links, more, mark) {
   const urls = urlsOf(links);
   const state = mark === '이미 봄' ? 'read' : mark === '새' ? 'new' : null;
@@ -112,6 +120,7 @@ function row(title, links, more, mark) {
   el('div', { class: 'more', id, hidden: '' },
     el('ul', {}, ...links.map((k) => el('li', {}, el('a', { class: 'orig', href: safe(k.url), target: '_blank', rel: 'noopener' },
       el('span', { text: k.title || k.source }), el('span', { class: 't-meta', text: `${k.source} · ${origWord()}` }))))),
+    more && more.trim() ? el('button', { class: 'btn awk', type: 'button', text: '문장이 어색해요', on: (e) => flagAwkward(e.currentTarget, `${title} ${more}`) }) : null,
     el('div', { class: 'pager' }, el('button', { class: 'btn', type: 'button', 'data-step': '-1', text: '‹ 이전' }), el('button', { class: 'btn', type: 'button', 'data-step': '1', text: '다음 기사 ›' }))));
   return li;
 }
@@ -185,11 +194,16 @@ function showBrief() {
   syncFold();
 }
 
+// 서버에 안 닿을 때: 안내 + 다시 시도 단추
+const offline = (retry) => el('div', { class: 'empty' },
+  el('p', { text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' }),
+  el('button', { class: 'btn', type: 'button', on: retry, text: '다시 시도' }));
+
 async function showTab(tab) {
   const v = $('#view'), name = (META.tabs.find((t) => t.key === tab) || {}).name || tab;
   v.replaceChildren(el('p', { class: 'empty', text: '불러오는 중…' }));
   let d;
-  try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(el('p', { class: 'empty', text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' })); return; }
+  try { d = await get(`/api/tab?t=${tab}`); } catch { v.replaceChildren(offline(() => showTab(tab))); return; }
   stale();
   v.replaceChildren(foldbar(), ...d.briefs.map((s) => fold(`${name} · ${kindName(s.kind)} 판 정리`, hm(s.made_at),
     el('ul', { class: 'rows' }, ...s.lines.map((l) => row(l.t, l.links, l.s, seenBefore(urlsOf(l.links)) ? '이미 봄' : ''))), { 'data-k': tab })));
@@ -264,7 +278,7 @@ async function start() {
   try {
     [META, BRIEFS] = await Promise.all([get('/api/meta'), get('/api/briefs').then((r) => r.briefs)]);
   } catch {
-    $('#top').replaceChildren(el('p', { class: 'empty', text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' }));
+    $('#top').replaceChildren(offline(start));
     $('#view').replaceChildren();
     return;
   }
