@@ -57,6 +57,7 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
 - t(한 줄) = 누가 + 무엇을 했나 + 숫자나 날짜(목록에 있으면 꼭 넣어라). 60자 안팎, 평서문(「~했다」「~이다」).
   꼴 예(내용은 쓰지 마라): 「A사가 11일 새 모델 B를 냈고 값은 절반이다」, 「C구 아파트 전셋값이 3주째 올랐다(D원 집계)」.
   나쁜 예: 「AI 기술의 급격한 발전으로 보안의 중요성이 커지는 시점이다」 — 누가·무엇이 없는 뻔한 말.
+- 「방금 전」「N시간 전」「N분 전」 같은 상대 시간은 쓰지 마라(글은 몇 시간 뒤에 읽힌다). 「오늘 아침」「15일 밤」처럼 쓴다.
 - 이런 말은 쓰지 마라: {', '.join(VAGUE)}. 번역투 「~가 제기된다/논의된다/강조된다」 대신 누가 무엇을 말했는지 그대로 써라.
 - s(펼치면 보이는 요약) = 2~3문장, 합쳐 150자 안팎, 평서문(「~했다」, 「~습니다」 금지). 제목·설명에 있는 사실만 네 말로. 설명 문장을 그대로 옮기지 마라.
 - 제목 문장을 그대로 옮기지 마라. 영어 제목도 한국어로 풀어 써라.
@@ -112,8 +113,11 @@ def load_style(path: Path = STYLE_BAN) -> tuple[tuple[str, ...], list[tuple[str,
 VAGUE, BANNED = load_style()
 
 
+REL_TIME = re.compile(r"방금 전|\d+\s*(?:시간|분) 전")   # 판은 몇 시간 뒤에도 읽혀서 「0시간 전」이 거짓이 된다(12-16 감사)
+
+
 def vague(s: str) -> bool:
-    return any(w in (s or "") for w in VAGUE)
+    return any(w in (s or "") for w in VAGUE) or bool(REL_TIME.search(s or ""))
 
 
 def banned(s: str) -> bool:

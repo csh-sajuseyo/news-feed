@@ -387,3 +387,8 @@ def test_polish_retries_only_flagged_lines():
     n, c, _ = brief.apply_polish(out, polish, [])
     if brief._flagged({"x": "이 정책은 시장에 달려 있다"}):    # 공용 검사가 있는 PC에서만 두 번째 판을 확인
         assert len(seen) == 2 and "top0.body=" in seen[1] and out["top3"][0]["body"] == "시장이 좌우한다" and c["usd"] == 0.02
+
+
+def test_relative_time_is_vague():
+    from app import brief
+    assert brief.vague("방금 전(0시간 전) 달러가 올랐다") and brief.vague("3시간 전 밀렸다") and not brief.vague("15일 밤 달러가 올랐다")
