@@ -25,8 +25,9 @@ class Today(unittest.TestCase):
         now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc)
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            (d / "markets.json").write_text(json.dumps({"items": {"btc": {"value": 110, "unit": "$", "short_ko": "BTC"},
-                                                                  "us10y": {"value": 4.5, "unit": "%", "short_ko": "미국채"}}}), encoding="utf-8")
+            mk = {"items": {"btc": {"value": 110, "unit": "$", "short_ko": "BTC"},
+                            "us10y": {"value": 4.5, "unit": "%", "short_ko": "미국채"}}}
+            (d / "markets.json").write_text(json.dumps(mk), encoding="utf-8")
             h = lambda at, v: json.dumps({"at": at, "values": v})
             (d / "markets_history.jsonl").write_text("\n".join([h("2026-12-01T00:00:00+00:00", {"btc": 1}), h("2026-12-08T03:00:00+00:00", {"btc": 100, "us10y": 4.4}), "깨진 줄"]), encoding="utf-8")
             n = {x["short_ko"]: x for x in today_view(d, now)["nums"]}
