@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -64,6 +64,27 @@ def meta() -> dict:
         stalled = False
     return {"name": config.APP_NAME, "ver": config.VER, "tabs": [{"key": k, "name": n} for k, n in config.TABS],
             "gathered_at": gather.last_gather(), "events_at": ev, "ai_stalled": stalled}
+
+
+def today_view(data: Path | None = None, now: datetime | None = None) -> dict:
+    """수집기가 적어 둔 시장 숫자와 7일 안 일정(KST). 파일이 없거나 깨지면 그 칸만 비운다."""
+    data = data or config.ROOT / "data"
+    day = (now or datetime.now(timezone.utc)).astimezone(brief.KST).date()
+    first, last = day.isoformat(), (day + timedelta(days=7)).isoformat()
+
+    def read(name: str) -> dict:
+        try:
+            v = json.loads((data / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return v if isinstance(v, dict) else {}
+
+    items = read("markets.json").get("items") or {}
+    nums = [{k: items[key].get(k) for k in ("short_ko", "value", "unit", "change_pct", "change_pp", "as_of", "url")}
+            for key in ("usdkrw", "btc", "us10y", "wti") if isinstance((items.get(key) or {}).get("value"), (int, float))]
+    events = sorted((e for e in read("calendar.json").get("events") or [] if first <= str(e.get("date_kst")) <= last),
+                    key=lambda e: str(e.get("at_utc")))
+    return {"nums": nums, "events": [{k: e.get(k) for k in ("date_kst", "time_kst", "name_ko", "url")} for e in events[:4]]}
 
 
 def tab_view(tab: str) -> dict:
@@ -118,6 +139,8 @@ class H(BaseHTTPRequestHandler):
             return self.js(meta())
         if p == "/api/briefs":
             return self.js({"briefs": brief.latest()})
+        if p == "/api/today":
+            return self.js(today_view())
         if p == "/api/tab":
             t = q.get("t", "")
             return self.js(tab_view(t)) if t in config.TAB_KEYS else self.js({"error": "탭"}, 400)

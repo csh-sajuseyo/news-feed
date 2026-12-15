@@ -56,7 +56,7 @@ footer .t-meta { margin-top: var(--s2); }
 /* 시안 A 카드형: 바탕 한 톤 낮추고 섹션마다 흰 카드 */
 [data-look="a"] { --bg: #F1F1EC; }
 [data-look="a"][data-theme="dark"] { --bg: #0E0F12; }
-[data-look="a"] #view .section, [data-look="a"] .changes { --sec-bg: var(--surface); background: var(--surface); border-radius: var(--radius-card);
+[data-look="a"] #view .section, [data-look="a"] .changes, [data-look="a"] .today { --sec-bg: var(--surface); background: var(--surface); border-radius: var(--radius-card);
   padding: 0 var(--s4) var(--s1); margin-top: var(--s5); box-shadow: 0 0 0 var(--line-w) var(--line); }
 [data-look="a"] #view .section-head { border-radius: var(--radius-card) var(--radius-card) 0 0; }
 /* 시안 B 색 띠형: 카드 없이 왼쪽 얇은 분야 색 띠 + 넓은 간격 */
@@ -92,3 +92,13 @@ footer .t-meta { margin-top: var(--s2); }
 .totop { position: fixed; right: var(--gutter); bottom: calc(var(--s5) + env(safe-area-inset-bottom)); z-index: 3; background: var(--text); color: var(--bg); border-color: var(--text); }
 #view .section-head { padding: 0; }
 .row .awk { margin: 0 0 var(--s2); font-size: var(--fs-meta); }
+/* 오늘 숫자와 일정 */
+.today ul { list-style: none; margin: 0; padding: 0; }
+.today .nums { display: grid; grid-template-columns: 1fr 1fr; gap: var(--item-gap); }
+.today a { color: inherit; text-decoration: none; min-height: var(--tap); }
+.today .nums a { display: flex; flex-direction: column; }
+.today .nums strong { font-size: var(--fs-head); line-height: var(--lh-head); font-variant-numeric: tabular-nums; }
+.today .events { margin-top: var(--item-gap); }
+.today .events li { border-top: var(--line-w) solid var(--line); }
+.today .events a { display: flex; align-items: center; gap: var(--item-gap); }
+.today .events .t-meta { flex: 0 0 5.5rem; }

@@ -1,11 +1,12 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v11';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v12';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
 let META = { name: '한숨에', tabs: [] };
 let BRIEFS = {};
+let TODAY = null;
 let OFFLINE = null;          // 서비스 워커가 담아 둔 자료를 쓰면 그 저장 시각(Date)
 let KIND = '', KEY = '';     // 지금 보는 판과 그 이름표(「2026-12-13-morning」)
 let uid = 0;
@@ -166,6 +167,8 @@ function showTop() {
     el('div', { class: 'hero-tag' }, el('span', { class: 'tag', text: '오늘의 브리핑' }), el('span', { class: 't-meta', text: `${kindName(KIND)} 판 ${hm(b.made_at)}` })),
     b.one_line ? el('p', { class: 'hero-line', text: b.one_line }) : null,
     el('h2', { class: 'hero-sub', text: `핵심 소식 ${items.length}가지` }), ol));
+  const card = todayCard(TODAY);
+  if (card) top.append(card);
   // 지난 판과 달라진 것: 지난 판에 없던 기사로 만든 줄
   const p = prevOf(b);
   if (p) {
@@ -180,6 +183,25 @@ function showTop() {
       fresh.length > 5 ? el('p', { class: 't-meta more-note', text: `새 소식 ${fresh.length - 5}개 더 — 아래 분야 목록에 「새」로 표시` }) : null));
   }
   top.querySelectorAll('[data-urls]').forEach((e) => watch.observe(e));
+}
+
+// 오늘 숫자와 7일 일정 — 못 받으면 카드 없이 지나간다
+const fmt = (v) => v.toLocaleString('ko-KR', { maximumFractionDigits: v >= 1000 ? 0 : 2 });
+const monthDay = (s) => String(s).slice(5, 10).replace('-', '/');
+function todayCard(t) {
+  if (!t || (!t.nums.length && !t.events.length)) return null;
+  return el('section', { class: 'section today' },
+    head('오늘 숫자와 일정'),
+    t.nums.length ? el('ul', { class: 'nums' }, ...t.nums.map((n) => {
+      const c = n.unit === '%' ? n.change_pp : n.change_pct;
+      return el('li', {}, el('a', { href: safe(n.url), target: '_blank', rel: 'noopener' },
+        el('span', { class: 't-meta', text: `${n.short_ko} · ${monthDay(n.as_of)}` }),
+        el('strong', { text: n.unit === '$' ? `$${fmt(n.value)}` : `${fmt(n.value)}${n.unit}` }),
+        typeof c === 'number' ? el('span', { class: 't-meta', text: `${c > 0 ? '▲' : c < 0 ? '▼' : '–'} ${Math.abs(c)}${n.unit === '%' ? '%p' : '%'}` }) : null));
+    })) : null,
+    t.events.length ? el('ul', { class: 'events' }, ...t.events.map((e) => el('li', {},
+      el('a', { href: safe(e.url), target: '_blank', rel: 'noopener' },
+        el('span', { class: 't-meta', text: `${monthDay(e.date_kst)} ${e.time_kst || ''}` }), el('span', { text: e.name_ko }))))) : null);
 }
 
 function endcap(title, meta) {
@@ -294,6 +316,7 @@ async function start() {
     return;
   }
   stale();
+  TODAY = await get('/api/today').catch(() => null);
   document.title = META.name;
   $('#appname').textContent = META.name;
   $('#tabs').replaceChildren(el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': 'brief', text: '브리핑', on: () => { history.replaceState(null, '', location.pathname + location.search); route(); } }),
