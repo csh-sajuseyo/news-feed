@@ -430,6 +430,23 @@ def due(now: datetime, data: Path | None = None) -> list[str]:
     return out
 
 
+def redo_due(now: datetime, data: Path | None = None) -> list[str]:
+    """오늘 판이 「제목만」으로 남았고 30분이 지났으면 다시 만들 판(늦게 켜진 날 요약 채우기). 시간 창은 due와 같다."""
+    k = now.astimezone(KST)
+    out = []
+    for kind, wd, h, m in config.SLOTS:
+        at = k.replace(hour=h, minute=m, second=0, microsecond=0)
+        if (wd is not None and k.weekday() != wd) or not at - timedelta(minutes=config.LEAD_MIN) <= k <= at + timedelta(hours=config.LATE_OK_H):
+            continue
+        try:
+            b = json.loads((( data or config.DATA) / "briefs" / f"{k.date().isoformat()}-{kind}.json").read_text(encoding="utf-8"))
+            if b.get("made_by") == "제목만" and now - datetime.fromisoformat(b["made_at"]) >= timedelta(minutes=30):
+                out.append(kind)
+        except (OSError, ValueError, KeyError):
+            pass
+    return out
+
+
 # ── 영어 제목 → 짧은 우리말 제목(화면 목록용). 원 제목은 그대로 두고 따로 적어 둔다 ─────────
 def english(t: str) -> bool:
     return not re.search("[가-힣]", t or "") and bool(re.search("[A-Za-z]{3}", t or ""))

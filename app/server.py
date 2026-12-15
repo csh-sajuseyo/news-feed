@@ -279,8 +279,9 @@ def loop() -> None:
             last_tr = time.time()
             threading.Thread(target=run_translate, daemon=True).start()
         try:
-            for kind in brief.due(now):
-                key = (now.astimezone(brief.KST).date().isoformat(), kind)
+            day = now.astimezone(brief.KST).date().isoformat()
+            for kind, redo in [(k, "") for k in brief.due(now)] + [(k, "-다시") for k in brief.redo_due(now)]:
+                key = (day, kind + redo)
                 if key not in tried:                     # 같은 판은 하루 한 번만 시도
                     tried.add(key)
                     threading.Thread(target=run_brief, args=(kind,), daemon=True).start()

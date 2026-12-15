@@ -142,6 +142,18 @@ def test_due_slots(tmp_path):
     assert brief.due(at(2026, 12, 15, 18, 40), tmp_path) == []                  # 이미 있으면 안 만듦
 
 
+def test_redo_due_title_only(tmp_path):
+    kst = brief.KST
+    now = datetime(2026, 12, 15, 8, 0, tzinfo=kst)
+    (tmp_path / "briefs").mkdir()
+    f = tmp_path / "briefs" / "2026-12-15-morning.json"
+    mk = lambda by, mins: f.write_text(json.dumps({"made_by": by, "made_at": (now - timedelta(minutes=mins)).isoformat()}), encoding="utf-8")
+    mk("제목만", 40); assert brief.redo_due(now, tmp_path) == ["morning"]
+    mk("제목만", 10); assert brief.redo_due(now, tmp_path) == []        # 30분 안이면 기다림
+    mk("haiku", 40); assert brief.redo_due(now, tmp_path) == []         # 요약이 있으면 건드리지 않음
+    mk("제목만", 40); assert brief.redo_due(now.replace(hour=11), tmp_path) == []   # 창이 지나면 안 함
+
+
 BORING = [   # 12-12 실제로 나온 뻔한 말·번역투 — 이런 줄은 화면에 나오면 안 된다
     "AI 기술의 급격한 발전과 글로벌 경제·정치적 긴장 속에서 자산과 보안의 중요성이 커지는 시점이다.",
     "가상화폐는 AI의 선호 통화가 될 전망이며 디지털 유로의 암호화폐 유연성도 논의된다.",
