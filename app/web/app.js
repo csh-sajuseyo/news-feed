@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v20';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v21';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -248,7 +248,8 @@ function todayCard(t) {
       return el('li', {}, el('a', { href: safe(n.url), target: '_blank', rel: 'noopener' },
         el('span', { class: 't-meta', text: `${n.short_ko} · ${monthDay(n.as_of)}` }),
         el('strong', { text: n.unit === '$' ? `$${fmt(n.value)}` : `${fmt(n.value)}${n.unit}` }),
-        typeof c === 'number' ? el('span', { class: 't-meta', text: `${c > 0 ? '▲' : c < 0 ? '▼' : '–'} ${Math.abs(c)}${n.unit === '%' ? '%p' : '%'}` }) : null));
+        typeof c === 'number' ? el('span', { class: 't-meta', text: `${c > 0 ? '▲' : c < 0 ? '▼' : '–'} ${Math.abs(c)}${n.unit === '%' ? '%p' : '%'}` }) : null,
+        KIND === 'weekly' && typeof n.week_chg === 'number' ? el('span', { class: 't-meta', text: `한 주 전보다 ${n.week_chg > 0 ? '▲' : n.week_chg < 0 ? '▼' : '–'} ${Math.abs(n.week_chg)}${n.unit === '%' ? '%p' : '%'}` }) : null));
     })) : null,
     t.events.length ? el('ul', { class: 'events' }, ...t.events.map((e) => el('li', {},
       el('a', { href: safe(e.url), target: '_blank', rel: 'noopener' },

@@ -66,6 +66,24 @@ def meta() -> dict:
             "gathered_at": gather.last_gather(), "events_at": ev, "ai_stalled": stalled}
 
 
+def week_ago(data: Path, now: datetime | None = None) -> dict:
+    """기록(markets_history.jsonl)에서 7일 전쯤(앞뒤 1일 안, 가장 가까운 줄)의 값. 없으면 빈 칸."""
+    now = now or datetime.now(timezone.utc)
+    want, best, gap = now - timedelta(days=7), {}, timedelta(days=1)
+    try:
+        for ln in (data / "markets_history.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(ln)
+                d = abs(datetime.fromisoformat(r["at"]) - want)
+            except (ValueError, KeyError, TypeError):
+                continue
+            if d <= gap and isinstance(r.get("values"), dict):
+                best, gap = r["values"], d
+    except OSError:
+        pass
+    return best
+
+
 def today_view(data: Path | None = None, now: datetime | None = None) -> dict:
     """수집기가 적어 둔 시장 숫자와 7일 안 일정(KST). 파일이 없거나 깨지면 그 칸만 비운다."""
     data = data or config.ROOT / "data"
@@ -80,8 +98,18 @@ def today_view(data: Path | None = None, now: datetime | None = None) -> dict:
         return v if isinstance(v, dict) else {}
 
     items = read("markets.json").get("items") or {}
-    nums = [{k: items[key].get(k) for k in ("short_ko", "value", "unit", "change_pct", "change_pp", "as_of", "url")}
-            for key in ("usdkrw", "btc", "us10y", "wti") if isinstance((items.get(key) or {}).get("value"), (int, float))]
+    old = week_ago(data, now)
+    nums = []
+    for key in ("usdkrw", "btc", "us10y", "wti"):
+        it = items.get(key) or {}
+        if not isinstance(it.get("value"), (int, float)):
+            continue
+        n = {k: it.get(k) for k in ("short_ko", "value", "unit", "change_pct", "change_pp", "as_of", "url")}
+        w = old.get(key)
+        if isinstance(w, (int, float)) and w:
+            n["week_ago"] = w
+            n["week_chg"] = round(it["value"] - w, 2) if it.get("unit") == "%" else round((it["value"] / w - 1) * 100, 1)
+        nums.append(n)
     events = sorted((e for e in read("calendar.json").get("events") or [] if first <= str(e.get("date_kst")) <= last),
                     key=lambda e: str(e.get("at_utc")))
     return {"nums": nums, "events": [{k: e.get(k) for k in ("date_kst", "time_kst", "name_ko", "url")} for e in events[:4]]}
