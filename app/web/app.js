@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v10';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v11';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -130,6 +130,19 @@ function prevOf(b) {          // 이 판 바로 앞에 만든 판
 }
 const kindName = (k) => (KINDS.find(([x]) => x === k) || [k, k])[1];
 
+// 세 가지 핵심 소식: 검사에서 빠졌거나 top3가 없던 판은 분야 줄(같은 기사 제외)로 셋을 채운다
+function pickTop(b) {
+  const items = (b.top3 || []).slice(0, 3), used = new Set(items.flatMap((it) => urlsOf(it.links)));
+  for (const s of b.sections) {
+    if (items.length >= 3) break;
+    const l = s.lines.find((x) => !urlsOf(x.links).some((u) => used.has(u)));
+    if (!l) continue;
+    items.push({ title: l.t, body: l.s, links: l.links });
+    urlsOf(l.links).forEach((u) => used.add(u));
+  }
+  return items;
+}
+
 function showTop() {
   const b = BRIEFS[KIND], top = $('#top');
   $('#editions').replaceChildren(...KINDS.filter(([k]) => k !== 'weekly' || BRIEFS[k]).map(([k, n]) =>
@@ -140,9 +153,7 @@ function showTop() {
     return;
   }
   $('#updated').textContent = `${kindName(KIND)} 판 · ${md(new Date(b.made_at))} ${hm(b.made_at)} 만듦 · 기사 ${b.items_in}건에서 고름`;
-  // 세 가지 핵심 소식: 자료에 top3가 없던 판(v2 이전)은 분야마다 첫 줄로
-  const items = (b.top3 && b.top3.length ? b.top3
-    : b.sections.slice(0, 3).map((s) => ({ title: s.lines[0].t, body: s.lines[0].s, links: s.lines[0].links })));
+  const items = pickTop(b);
   const ol = el('ol', { class: 'items' }, ...items.map((it) => {
     const urls = urlsOf(it.links), seen = seenBefore(urls);
     const li = el('li', { class: 'item', 'data-read': seen ? 'read' : null, 'data-urls': urls.join(' ') },
@@ -154,7 +165,7 @@ function showTop() {
   top.replaceChildren(el('section', { class: 'section top3 hero-card' },
     el('div', { class: 'hero-tag' }, el('span', { class: 'tag', text: '오늘의 브리핑' }), el('span', { class: 't-meta', text: `${kindName(KIND)} 판 ${hm(b.made_at)}` })),
     b.one_line ? el('p', { class: 'hero-line', text: b.one_line }) : null,
-    el('h2', { class: 'hero-sub', text: '핵심 소식 3가지' }), ol));
+    el('h2', { class: 'hero-sub', text: `핵심 소식 ${items.length}가지` }), ol));
   // 지난 판과 달라진 것: 지난 판에 없던 기사로 만든 줄
   const p = prevOf(b);
   if (p) {
