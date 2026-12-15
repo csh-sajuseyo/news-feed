@@ -414,3 +414,12 @@ def test_follow_only_valid_and_checked(env):
         assert "follow" not in one(bad)
     assert "P1. 서울 전셋값 오름" in brief.prompt("evening", [], NOW, ["서울 전셋값 오름"])
     assert "지난 판 핵심" not in brief.prompt("evening", [], NOW)
+
+
+def test_find_in_recent_briefs(tmp_path):
+    d = tmp_path / "briefs"
+    d.mkdir()
+    for day, t in (("2026-12-14", "환율 급등"), ("2026-12-15", "마포 집값")):
+        (d / f"{day}-morning.json").write_text(json.dumps({"day": day, "kind": "morning", "sections": [{"lines": [{"t": t, "s": "", "links": []}]}]}), encoding="utf-8")
+    assert [x["t"] for x in brief.find("환율", data=tmp_path)] == ["환율 급등"]
+    assert brief.find(" ", data=tmp_path) == [] and brief.find("없는말", data=tmp_path) == []

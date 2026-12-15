@@ -139,6 +139,8 @@ class H(BaseHTTPRequestHandler):
             return self.js(meta())
         if p == "/api/briefs":
             return self.js({"briefs": brief.latest()})
+        if p == "/api/find":
+            return self.js({"found": brief.find(q.get("q", ""))})
         if p == "/api/today":
             return self.js(today_view())
         if p == "/api/tab":

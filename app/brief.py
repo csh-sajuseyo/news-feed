@@ -432,6 +432,25 @@ def latest(data: Path | None = None) -> dict[str, dict]:
     return out
 
 
+def find(q: str, days: int = 8, limit: int = 30, data: Path | None = None) -> list[dict]:
+    """지난 days일 판의 줄(제목·요약)에서 낱말 q가 든 것. 새 판이 먼저."""
+    q = q.strip().lower()[:30]
+    d = (data or config.DATA) / "briefs"
+    out: list[dict] = []
+    if not q or not d.exists():
+        return out
+    for f in sorted(d.glob("*.json"), reverse=True)[:days * 3]:
+        try:
+            b = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for sec in b.get("sections") or []:
+            for l in sec.get("lines") or []:
+                if q in f"{l.get('t', '')} {l.get('s', '')}".lower():
+                    out.append({"day": b.get("day"), "kind": b.get("kind"), "t": l.get("t", ""), "s": l.get("s", ""), "links": l.get("links") or []})
+    return out[:limit]
+
+
 def has(day: str, kind: str, data: Path | None = None) -> bool:
     return ((data or config.DATA) / "briefs" / f"{day}-{kind}.json").exists()
 

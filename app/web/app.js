@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v17';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v18';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -272,6 +272,20 @@ function wordsBox() {
     el('div', { class: 'chips' }, ...WORDS.f.map((w) => chip('f', w)), ...WORDS.m.map((w) => chip('m', w))));
 }
 
+function findBox() {
+  const inp = el('input', { type: 'text', maxlength: '30', placeholder: '낱말(예: 환율, 마포)', 'aria-label': '찾을 낱말' }), out = el('div', {});
+  const go = async () => {
+    const q = inp.value.trim(); if (!q) return;
+    out.replaceChildren(el('p', { class: 't-meta', text: '찾는 중…' }));
+    let d; try { d = await get(`/api/find?q=${encodeURIComponent(q)}`); } catch { out.replaceChildren(el('p', { class: 't-meta', text: '서버에 닿지 않아요. 잠시 뒤 다시 눌러 보세요.' })); return; }
+    out.replaceChildren(d.found.length ? el('ul', { class: 'rows' }, ...d.found.map((f) => row(f.t, f.links, f.s, `${f.day.slice(5).replace('-', '/')} ${kindName(f.kind)}`)))
+      : el('p', { class: 't-meta', text: `지난 8일 판에 「${q}」가 든 소식이 없어요.` }));
+    out.querySelectorAll('[data-urls]').forEach((e) => watch.observe(e));
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  $('#find').replaceChildren(el('p', { class: 't-meta', text: '지난 8일 동안 만든 판에서 낱말이 든 소식을 찾아 원문 링크를 보여줘요.' }), inp, el('div', { class: 'chips' }, el('button', { class: 'btn', type: 'button', text: '찾기', on: go })), out);
+}
+
 // 서버에 안 닿을 때: 안내 + 다시 시도 단추
 const offline = (retry) => el('div', { class: 'empty' },
   el('p', { text: '서버에 닿지 않아요. 노트북과 Tailscale이 켜져 있는지 보세요.' }),
@@ -367,6 +381,7 @@ async function start() {
   $('#tabs').replaceChildren(el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': 'brief', text: '브리핑', on: () => { history.replaceState(null, '', location.pathname + location.search); route(); } }),
     ...META.tabs.map((t) => el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': t.key, text: t.name, on: () => { location.hash = t.key; } })));
   wordsBox();
+  findBox();
   $('#ver').textContent = `판 ${VER} · 자료 ${hm(META.gathered_at)}`;
   if (META.ver && META.ver !== VER) $('#newver').hidden = false;
   pick(new URLSearchParams(location.search).get('b') || sessionStorage.getItem('kind') || '');
