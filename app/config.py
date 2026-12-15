@@ -7,7 +7,7 @@ from news_feed.sources import Feed
 
 APP_NAME = "한숨에"            # 가칭 — 성현님이 바꾸면 이 줄만 고친다(화면 제목·홈 화면 이름·알림 모두 여기서 읽음)
 APP_SHORT = "한숨에"
-VER = "v18"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
+VER = "v19"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
 PORT = 18774
 
 ROOT = Path(__file__).resolve().parent.parent

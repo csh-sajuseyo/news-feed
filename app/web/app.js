@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v18';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v19';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -172,6 +172,21 @@ function pickTop(b) {
   return items;
 }
 
+// 읽어주기: 브라우저 음성(내려받기·비용 없음). 지원 안 하면 단추를 만들지 않는다
+function speakBtn(items, oneLine) {
+  const S = window.speechSynthesis;
+  if (!S || !items.length) return null;
+  const b = el('button', { class: 'btn awk', type: 'button', text: '핵심 소식 읽어주기' });
+  const idle = () => { b.textContent = '핵심 소식 읽어주기'; };
+  b.addEventListener('click', () => {
+    if (S.speaking) { S.cancel(); idle(); return; }
+    const u = new SpeechSynthesisUtterance([oneLine, ...items.map((it, i) => `${i + 1}번. ${it.title}. ${it.body || ''}`)].filter(Boolean).join(' '));
+    u.lang = 'ko-KR'; u.onend = u.onerror = idle;
+    S.speak(u); b.textContent = '읽는 중 · 멈추려면 누르기';
+  });
+  return b;
+}
+
 function showTop() {
   const b = BRIEFS[KIND], top = $('#top');
   $('#editions').replaceChildren(...KINDS.filter(([k]) => k !== 'weekly' || BRIEFS[k]).map(([k, n]) =>
@@ -195,7 +210,7 @@ function showTop() {
   top.replaceChildren(el('section', { class: 'section top3 hero-card' },
     el('div', { class: 'hero-tag' }, el('span', { class: 'tag', text: '오늘의 브리핑' }), el('span', { class: 't-meta', text: `${kindName(KIND)} 판 ${hm(b.made_at)}` })),
     b.one_line ? el('p', { class: 'hero-line', text: b.one_line }) : null,
-    el('h2', { class: 'hero-sub', text: `핵심 소식 ${items.length}가지` }), ol));
+    el('h2', { class: 'hero-sub', text: `핵심 소식 ${items.length}가지` }), speakBtn(items, b.one_line), ol));
   const card = todayCard(TODAY);
   if (card) top.append(card);
   // 지난 판과 달라진 것: 지난 판에 없던 기사로 만든 줄
