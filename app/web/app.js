@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v19';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v20';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -88,7 +88,14 @@ function srcText(links) {
 const origWord = () => (OFFLINE ? '원문(연결되면 열려요)' : '원문 ›');
 const keyOf = (name) => (META.tabs.find((t) => t.name === name) || {}).key || null;   // 분야 색(style.css [data-k])
 const WORDS = (() => { try { const w = JSON.parse(localStorage.getItem('words') || '{}'); return { f: w.f || [], m: w.m || [] }; } catch { return { f: [], m: [] }; } })();   // 따라가기(f)·빼기(m) 낱말(기기 저장)
-const saveWords = () => { try { localStorage.setItem('words', JSON.stringify(WORDS)); } catch { /* 저장 불가: 이번만 기억 */ } };
+const saveWords = () => { try { localStorage.setItem('words', JSON.stringify(WORDS)); } catch { /* 저장 불가: 이번만 기억 */ } syncWords(); };
+// 알림이 켜진 폰이면 따라가기·빼기 낱말을 서버에도 알려 판 사이 알림에 쓴다(실패해도 화면엔 영향 없음)
+async function syncWords() {
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) await fetch('/api/words', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub, follow: WORDS.f, mute: WORDS.m }) });
+  } catch { /* 알림 미지원·서버 없음 */ }
+}
 const hasWord = (list, ...txt) => { const t = txt.join(' ').toLowerCase(); return list.some((w) => t.includes(w)); };
 const muted = (...txt) => hasWord(WORDS.m, ...txt);
 const FOLD = (()  => { try { return JSON.parse(localStorage.getItem('fold') || '{}'); } catch { return {}; } })();   // 접어 둔 섹션(기기 저장, 안 돼도 앱은 산다)
@@ -282,7 +289,7 @@ function wordsBox() {
     WORDS.f = WORDS.f.filter((x) => x !== w); WORDS.m = WORDS.m.filter((x) => x !== w); WORDS[k].push(w); saveWords(); wordsBox(); route(); showTop(); };
   const chip = (k, w) => el('button', { class: 'btn chip', type: 'button', 'aria-label': `${w} 지우기`, text: `${k === 'f' ? '따라가기' : '뺌'} · ${w} ✕`,
     on: () => { WORDS[k] = WORDS[k].filter((x) => x !== w); saveWords(); wordsBox(); route(); showTop(); } });
-  box.replaceChildren(el('p', { class: 't-meta', text: '낱말을 넣고 「따라가기」를 누르면 그 낱말이 든 소식이 위로, 「빼기」를 누르면 안 보여요. 이 폰에만 저장돼요.' }),
+  box.replaceChildren(el('p', { class: 't-meta', text: '낱말을 넣고 「따라가기」를 누르면 그 낱말이 든 소식이 위로, 「빼기」를 누르면 안 보여요. 알림을 켜 두면 따라가기 낱말이 든 새 소식은 판 사이에도 하루 두 번까지 알려 드려요.' }),
     inp, el('div', { class: 'chips' }, el('button', { class: 'btn', type: 'button', text: '따라가기', on: () => add('f') }), el('button', { class: 'btn', type: 'button', text: '빼기', on: () => add('m') })),
     el('div', { class: 'chips' }, ...WORDS.f.map((w) => chip('f', w)), ...WORDS.m.map((w) => chip('m', w))));
 }
@@ -377,7 +384,7 @@ async function pushState() {
         const r = await fetch('/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub }) });
         if (!r.ok) { await sub.unsubscribe(); alert((await r.json()).why || '알림을 켜지 못했습니다'); }
       }
-    } finally { btn.disabled = false; pushState(); }
+    } finally { btn.disabled = false; syncWords(); pushState(); }
   };
 }
 

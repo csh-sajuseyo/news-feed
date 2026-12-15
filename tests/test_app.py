@@ -423,3 +423,39 @@ def test_find_in_recent_briefs(tmp_path):
         (d / f"{day}-morning.json").write_text(json.dumps({"day": day, "kind": "morning", "sections": [{"lines": [{"t": t, "s": "", "links": []}]}]}), encoding="utf-8")
     assert [x["t"] for x in brief.find("환율", data=tmp_path)] == ["환율 급등"]
     assert brief.find(" ", data=tmp_path) == [] and brief.find("없는말", data=tmp_path) == []
+
+
+def test_word_push_follow_mute_and_daily_cap(tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    ua = ec.generate_private_key(ec.SECP256R1())
+    pub = ua.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": push.b64u(pub), "auth": push.b64u(b"0123456789abcdef")}}
+    kst = timezone(timedelta(hours=9))
+    now = datetime(2026, 12, 15, 9, 0, tzinfo=kst)
+    tab = config.TAB_KEYS[0]
+    rows = [{"id": f"i{i}", "tab": tab, "title": t, "url": f"https://x.example/{i}", "source": f"s{i}",
+             "published_at": (now - timedelta(minutes=10 * (i + 1))).astimezone(timezone.utc).isoformat(timespec="seconds")}
+            for i, t in enumerate(["마포구 재개발 승인", "연예 소식 마포 나들이", "서울 날씨 맑음"])]
+    (tmp_path / "items.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    sent = []
+
+    class R:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def opener(req, timeout):
+        sent.append(req)
+        return R()
+
+    kw = dict(data=tmp_path, keydir=tmp_path / "k", opener=opener)
+    assert push.word_push(now, **kw) == "낱말 없음"
+    assert push.set_words(sub, ["마포"], [], data=tmp_path)[0] is False        # 알림이 꺼진 폰은 안 받는다
+    assert push.subscribe(sub, True, data=tmp_path) == (True, "켬")
+    assert push.set_words(sub, ["마포"], ["연예"], data=tmp_path) == (True, "저장")
+    assert push.subscribe(sub, True, data=tmp_path)[0] and push.jread(tmp_path / "subs.json", {})[push.sub_id(sub)]["words"] == ["마포"]
+    assert push.word_push(now.replace(hour=22), **kw) == "시간 밖"
+    assert push.word_push(now, **kw) == "보냄 1" and len(sent) == 1            # 「연예」 든 줄은 빼고 한 건
+    assert push.word_push(now, **kw) == "보냄 0"                               # 같은 줄은 다시 안 보냄
+    assert push.word_push(now, **kw) == "보냄 0"

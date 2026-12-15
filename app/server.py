@@ -177,6 +177,9 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/api/subscribe", "/api/unsubscribe"):
             ok, why = push.subscribe(d.get("subscription"), u.path == "/api/subscribe")
             return self.js({"ok": ok, "why": why}, 200 if ok else 400)
+        if u.path == "/api/words":
+            ok, why = push.set_words(d.get("subscription"), d.get("follow"), d.get("mute"))
+            return self.js({"ok": ok, "why": why}, 200 if ok else 400)
         if u.path == "/api/awkward":   # 줄 안의 「어색해요」 단추 → 공용 모음(다음 다듬기 때 본보기로 쓰임)
             t = d.get("text")
             if not isinstance(t, str) or not t.strip():
@@ -293,8 +296,11 @@ def loop() -> None:
             r = push.morning_push(brief.latest().get("morning"), datetime.now())
             if r.startswith("보냄"):
                 log(f"아침 알림: {r}")
+            r = push.word_push(datetime.now())
+            if r.startswith("보냄") and r != "보냄 0":
+                log(f"낱말 알림: {r}")
         except Exception as e:
-            log(f"아침 알림 실패: {type(e).__name__}: {e}")
+            log(f"알림 실패: {type(e).__name__}: {e}")
         time.sleep(60)
 
 

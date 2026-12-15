@@ -14,7 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -132,7 +132,8 @@ def subscribe(sub: dict, on: bool, data: Path | None = None) -> tuple[bool, str]
         if on:
             if sid not in subs and len(subs) >= MAX_SUBS:
                 return False, "휴대폰은 다섯 대까지"
-            subs[sid] = {"endpoint": sub["endpoint"], "keys": {"p256dh": sub["keys"]["p256dh"], "auth": sub["keys"]["auth"]}}
+            subs[sid] = {**subs.get(sid, {}), "endpoint": sub["endpoint"],
+                         "keys": {"p256dh": sub["keys"]["p256dh"], "auth": sub["keys"]["auth"]}}   # 낱말은 그대로 둔다
         else:
             subs.pop(sid, None)
         jwrite(data / "subs.json", subs)
@@ -173,3 +174,71 @@ def morning_push(b: dict | None, now: datetime, data: Path | None = None, keydir
                 subs.pop(g, None)
             jwrite(data / "subs.json", subs)
     return f"보냄 {ok}"
+
+
+WORD_DAILY_MAX = 2      # 낱말 알림은 폰마다 하루 두 번까지
+
+
+def set_words(sub: dict, follow, mute, data: Path | None = None) -> tuple[bool, str]:
+    """이 폰의 따라가기·빼기 낱말을 서버에 적어 둔다(알림이 켜진 폰만)."""
+    data = data or config.DATA
+    ok = lambda v: [w.strip().lower()[:12] for w in v if isinstance(w, str) and w.strip()][:20] if isinstance(v, list) else []
+    if not push_ok(sub):
+        return False, "알림 주소가 맞지 않음"
+    with LOCK:
+        subs = jread(data / "subs.json", {})
+        sid = sub_id(sub)
+        if sid not in subs:
+            return False, "알림이 꺼져 있음"
+        subs[sid]["words"], subs[sid]["mute"] = ok(follow), ok(mute)
+        jwrite(data / "subs.json", subs)
+    return True, "저장"
+
+
+def word_push(now: datetime, data: Path | None = None, keydir: Path | None = None, opener=urllib.request.urlopen,
+              hours: float = 3) -> str:
+    """판 사이에 새로 들어온 소식(최근 hours시간)에 따라가기 낱말이 있으면 폰마다 하루 두 번까지. 같은 줄은 다시 안 보냄."""
+    from .gather import tab_items
+    data = data or config.DATA
+    if not config.PUSH_HOURS[0] <= now.hour < config.PUSH_HOURS[1]:
+        return "시간 밖"
+    subs = jread(data / "subs.json", {})
+    if not any(v.get("words") for v in subs.values()):
+        return "낱말 없음"
+    day = now.date().isoformat()
+    log = jread(data / "word_log.json", {})
+    if log.get("day") != day:
+        log = {"day": day, "subs": {}}
+    rows = [r for tab in config.TAB_KEYS for r in tab_items(tab, hours=hours, limit=30, now=now.astimezone(timezone.utc), data=data)]
+    todo = []
+    for sid, sub in subs.items():
+        st = log["subs"].setdefault(sid, {"n": 0, "seen": []})
+        if st["n"] >= WORD_DAILY_MAX or not sub.get("words"):
+            continue
+        hit = [r for r in rows if r["id"] not in st["seen"] and any(w in f"{r['title']} {r.get('summary') or ''}".lower() for w in sub["words"])
+               and not any(w in f"{r['title']} {r.get('summary') or ''}".lower() for w in sub.get("mute") or [])]
+        if hit:
+            todo.append((sid, sub, hit))
+    sent = 0
+    if todo:
+        k, pub = keys(keydir)
+    gone = []
+    for sid, sub, hit in todo:
+        n = len(hit)
+        payload = {"title": f"🔔 {config.APP_NAME} 내 낱말 소식", "body": (hit[0]["title"] + (f" 외 {n - 1}건" if n > 1 else ""))[:160],
+                   "tag": f"words-{day}-{log['subs'][sid]['n']}", "url": "/"}
+        st = send(sub, payload, k, pub, opener)
+        if 200 <= st < 300:
+            log["subs"][sid]["n"] += 1
+            log["subs"][sid]["seen"] += [r["id"] for r in hit]
+            sent += 1
+        elif st in (404, 410):
+            gone.append(sid)
+    with LOCK:
+        jwrite(data / "word_log.json", log)
+        if gone:
+            cur = jread(data / "subs.json", {})
+            for g in gone:
+                cur.pop(g, None)
+            jwrite(data / "subs.json", cur)
+    return f"보냄 {sent}"
