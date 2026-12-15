@@ -476,3 +476,7 @@ def test_explain_caps_and_caches(tmp_path):
     assert out is None and "내일" in why
     assert brief.explain("새 글", tmp_path, ask, "2026-12-17")[0]   # 날이 바뀌면 다시
     assert brief.explain("빈 답", tmp_path, lambda q, **k: ("", {}, "x"), "2026-12-18")[0] is None
+
+def test_relative_time_is_vague():
+    from app import brief
+    assert brief.vague("방금 전(0시간 전) 달러가 올랐다") and brief.vague("3시간 전 밀렸다") and not brief.vague("15일 밤 달러가 올랐다")
