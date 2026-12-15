@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v16';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v17';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -57,6 +57,27 @@ async function get(u) {
   if (!r.ok) throw new Error(r.status);
   if (r.headers.get('x-saved')) OFFLINE = new Date(r.headers.get('date') || Date.now());
   return r.json();
+}
+const LATER = (() => { try { const a = JSON.parse(localStorage.getItem('later') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } })();   // 나중에 읽기(이 폰에만)
+const saveLater = () => { try { localStorage.setItem('later', JSON.stringify(LATER)); } catch { /* 저장 불가: 이번만 기억 */ } };
+function laterBtn(title, links) {
+  const u = urlsOf(links)[0];
+  if (!u) return null;
+  const has = () => LATER.some((x) => x.u === u);
+  const b = el('button', { class: 'btn awk', type: 'button', on: () => {
+    if (has()) LATER.splice(LATER.findIndex((x) => x.u === u), 1);
+    else { LATER.unshift({ t: title, u, s: srcText(links) }); LATER.length = Math.min(LATER.length, 30); }
+    saveLater(); b.textContent = label();
+  } });
+  const label = () => (has() ? '나중에 읽기에 담음 ✓ (빼려면 누르기)' : '나중에 읽기에 담기');
+  b.textContent = label();
+  return b;
+}
+function laterSection() {
+  if (!LATER.length) return null;
+  return fold('나중에 읽기', `${LATER.length}건 · 이 폰에만`, el('ul', { class: 'rows' }, ...LATER.map((x) => el('li', { class: 'row' },
+    el('a', { class: 'row-link', href: safe(x.u), target: '_blank', rel: 'noopener' }, el('span', { class: 'row-title', text: x.t }), el('span', { class: 'row-meta', text: x.s })),
+    el('button', { class: 'btn awk', type: 'button', text: '목록에서 빼기', on: () => { LATER.splice(LATER.indexOf(x), 1); saveLater(); showBrief(); } })))));
 }
 const chev = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'chev'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = '<path d="m6 9 6 6 6-6"/>'; return s; };
 const urlsOf = (links) => links.map((k) => k.url).filter(Boolean);
@@ -118,7 +139,7 @@ function row(title, links, more, mark) {
     mark ? ' · ' : null, srcText(links));
   const li = el('li', { class: 'row', 'data-read': state, 'data-urls': urls.join(' ') });
   if (!more && links.length <= 1) {
-    li.append(el('a', { class: 'row-link', href: safe(links[0] && links[0].url), target: '_blank', rel: 'noopener' }, el('span', { class: 'row-title', text: title }), meta));
+    li.append(el('a', { class: 'row-link', href: safe(links[0] && links[0].url), target: '_blank', rel: 'noopener' }, el('span', { class: 'row-title', text: title }), meta), laterBtn(title, links));
     return li;
   }
   const id = `m${++uid}`;
@@ -127,6 +148,7 @@ function row(title, links, more, mark) {
   el('div', { class: 'more', id, hidden: '' },
     el('ul', {}, ...links.map((k) => el('li', {}, el('a', { class: 'orig', href: safe(k.url), target: '_blank', rel: 'noopener' },
       el('span', { text: k.title || k.source }), el('span', { class: 't-meta', text: `${k.source} · ${origWord()}` }))))),
+    laterBtn(title, links),
     more && more.trim() ? el('button', { class: 'btn awk', type: 'button', text: '문장이 어색해요', on: (e) => flagAwkward(e.currentTarget, `${title} ${more}`) }) : null,
     el('div', { class: 'pager' }, el('button', { class: 'btn', type: 'button', 'data-step': '-1', text: '‹ 이전' }), el('button', { class: 'btn', type: 'button', 'data-step': '1', text: '다음 기사 ›' }))));
   return li;
@@ -222,7 +244,7 @@ function showBrief() {
   const before = new Set(p ? p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))) : []);
   const mark = (links) => { const u = urlsOf(links); return seenBefore(u) ? '이미 봄' : p && !u.some((x) => before.has(x)) ? '새' : ''; };
   const mine = (l) => hasWord(WORDS.f, l.t, l.s);
-  v.replaceChildren(foldbar(), ...b.sections.map((s) => {
+  v.replaceChildren(foldbar(), laterSection(), ...b.sections.map((s) => {
     const all = s.lines.filter((l) => !muted(l.t, l.s)), hid = s.lines.length - all.length;
     const lines = [...all.filter(mine), ...all.filter((l) => !mine(l))];   // 따라가는 낱말이 든 줄을 위로
     return fold(s.name, `${lines.length}건${hid ? ` · ${hid}개 뺌` : ''}`,
