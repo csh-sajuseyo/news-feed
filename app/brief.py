@@ -41,7 +41,7 @@ def collect_input(kind: str, now: datetime, data: Path | None = None, events: Pa
     return refs, lines
 
 
-def prompt(kind: str, lines: list[str], now: datetime) -> str:
+def prompt(kind: str, lines: list[str], now: datetime, prev: list[str] | None = None) -> str:
     _, _, n_lines, name = SPEC[kind]
     when = now.astimezone(KST).strftime("%Y-%m-%d %H:%M")
     extra = ('"next_watch": ["다음 주에 볼 신호 2~3개, 한 줄씩"],' if kind == "weekly" else "")
@@ -49,6 +49,10 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
            if kind == "morning" else "")
     rule_sig = ("- signals: ai 탭에서 3개. 새 능력 / 값이 크게 내림 / 규제·제도 변화 / 「다음에 이게 나오면 흐름이 맞다」로 쓸 수 있는 것.\n"
                 if kind == "morning" else "")
+    fol = ""
+    if prev and kind != "weekly":
+        fol = ("- 지난 판 핵심 소식(P번호) 중 오늘 목록에 그 뒤 소식이 있는 사건이면 그 top3 항목에 \"follow\": {\"p\": P번호, \"now\": \"그 뒤 달라진 점 한 문장(목록에 있는 사실만)\"}을 붙여라. 같은 분야일 뿐 같은 사건이 아니면 붙이지 마라. 없으면 생략.\n"
+               "지난 판 핵심 소식:\n" + "\n".join(f"P{i}. {t}" for i, t in enumerate(prev, 1)) + "\n")
     return f"""너는 한 사람을 위한 뉴스 브리핑 편집자다. 지금은 {when}(한국 시각), 만들 것은 「{name}」.
 관심 분야: 서울 집값·전월세, 코인 투자, 교육·행정 제도, 일에 쓰는 AI 도구. (글에 「독자」「공무원 독자」 같은 호칭을 쓰지 마라.)
 아래는 기사 제목·출처·짧은 설명 목록이다(본문 없음). 탭마다 정리하라.
@@ -57,6 +61,7 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
 - t(한 줄) = 누가 + 무엇을 했나 + 숫자나 날짜(목록에 있으면 꼭 넣어라). 60자 안팎, 평서문(「~했다」「~이다」).
   꼴 예(내용은 쓰지 마라): 「A사가 11일 새 모델 B를 냈고 값은 절반이다」, 「C구 아파트 전셋값이 3주째 올랐다(D원 집계)」.
   나쁜 예: 「AI 기술의 급격한 발전으로 보안의 중요성이 커지는 시점이다」 — 누가·무엇이 없는 뻔한 말.
+- 「방금 전」「N시간 전」「N분 전」 같은 상대 시간은 쓰지 마라(글은 몇 시간 뒤에 읽힌다). 「오늘 아침」「15일 밤」처럼 쓴다.
 - 이런 말은 쓰지 마라: {', '.join(VAGUE)}. 번역투 「~가 제기된다/논의된다/강조된다」 대신 누가 무엇을 말했는지 그대로 써라.
 - s(펼치면 보이는 요약) = 2~3문장, 합쳐 150자 안팎, 평서문(「~했다」, 「~습니다」 금지). 제목·설명에 있는 사실만 네 말로. 설명 문장을 그대로 옮기지 마라.
 - 제목 문장을 그대로 옮기지 마라. 영어 제목도 한국어로 풀어 써라.
@@ -68,7 +73,7 @@ def prompt(kind: str, lines: list[str], now: datetime) -> str:
 - 관심 분야와 닿지 않는 해외 지역 제도·여론조사·인물 순위는 빼라. s는 되도록 채우고, 외국 이름은 원문 표기대로 옮겨라(Bamboo → 밤부).
 - 「외 n곳」은 다른 언론 n곳도 쓴 사건이다. 여러 언론이 쓴 사건을 먼저 보고, 한 탭이 한 출처 기사로만 채워지지 않게 여러 출처에서 골라라.
 - top3: 오늘 가장 중요한 소식 세 개(서로 다른 사건). 직역 투는 쓰지 마라: {', '.join(m for m, _ in BANNED)}. title = 25자 안 짧은 제목(누가 무엇을), body = 1~2문장 평서문: 한국 신문 첫 문장처럼 누가·무엇을·얼마나를 한 문장에 한 사실로(예: 「대신정보통신이 한 달 새 1,028억 원어치 공공 IT 사업을 따냈다.」). 「누구에게 어떤 의미」는 문장마다 붙이지 마라. 꼭 필요할 때만 사실처럼 짧게 한 줄. 국내 금융·보안 사고를 먼저 본다.
-{rule_sig}- one_line: 관심 분야에 가장 직접 닿는 새 사건 하나를 신문 첫 문장처럼 누가·무엇을·얼마나로 한 문장. 국내 금융·보안 사고를 먼저 본다.
+{rule_sig}{fol}- one_line: 관심 분야에 가장 직접 닿는 새 사건 하나를 신문 첫 문장처럼 누가·무엇을·얼마나로 한 문장. 국내 금융·보안 사고를 먼저 본다.
 - JSON 하나만 답하라. 설명·코드 울타리 없이.
 
 꼴:
@@ -112,8 +117,11 @@ def load_style(path: Path = STYLE_BAN) -> tuple[tuple[str, ...], list[tuple[str,
 VAGUE, BANNED = load_style()
 
 
+REL_TIME = re.compile(r"방금 전|\d+\s*(?:시간|분) 전")   # 판은 몇 시간 뒤에도 읽혀서 「0시간 전」이 거짓이 된다(12-16 감사)
+
+
 def vague(s: str) -> bool:
-    return any(w in (s or "") for w in VAGUE)
+    return any(w in (s or "") for w in VAGUE) or bool(REL_TIME.search(s or ""))
 
 
 def banned(s: str) -> bool:
@@ -153,7 +161,16 @@ def link(n: int, refs: dict[int, dict]) -> dict:
     return {"source": r["source"], "url": r["url"], "title": r["title"]}
 
 
-def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
+def prev_top(kind: str, now: datetime, data: Path | None = None) -> tuple[str, list[str]]:
+    """바로 앞 판(주간·같은 날 같은 판 제외)의 핵심 소식 제목. (「12-14 저녁」, [제목…])."""
+    day = now.astimezone(KST).date().isoformat()
+    ok = [b for k, b in latest(data).items() if k != "weekly" and b.get("top3") and b.get("made_at", "") < iso(now)
+          and (b.get("day"), k) != (day, kind)]
+    b = max(ok, key=lambda x: x["made_at"], default=None)
+    return (f"{b['day'][5:]} {'아침' if b['kind'] == 'morning' else '저녁'}", [t["title"] for t in b["top3"]]) if b else ("", [])
+
+
+def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]] = ("", [])) -> tuple[dict, int]:
     """모델 답을 검사해 화면 꼴로. (결과, 버린 줄 수)."""
     titles = [r["title"] for r in refs.values()]
     descs = titles + [r.get("summary") or "" for r in refs.values()]
@@ -200,7 +217,13 @@ def clean(v: dict, refs: dict[int, dict], kind: str) -> tuple[dict, int]:
         links = {}
         for n in rs:
             links.setdefault(refs[n]["source"], link(n, refs))
-        top.append({"title": title, "body": body, "links": list(links.values())})
+        item = {"title": title, "body": body, "links": list(links.values())}
+        f = it.get("follow")                       # 지난 판 사건의 뒷소식: 번호가 맞고 글이 검사를 넘을 때만
+        if isinstance(f, dict) and isinstance(f.get("p"), int) and 1 <= f["p"] <= len(prev[1]):
+            now_t = str(f.get("now") or "").strip()[:120]
+            if len(now_t) >= 8 and not vague(now_t) and not banned(now_t) and not copied(now_t, titles):
+                item["follow"] = {"when": prev[0], "was": prev[1][f["p"] - 1], "now": now_t}
+        top.append(item)
     out["top3"] = top[:3]
     if kind == "weekly":
         out["next_watch"] = [str(x).strip()[:200] for x in (v.get("next_watch") or []) if str(x).strip()][:3]
@@ -342,9 +365,10 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
     data = data or config.DATA
     refs, lines = collect_input(kind, now, data, events)
     notes: list[str] = []
-    result, made_by, cost = None, "제목만", {}
+    result, made_by, cost, pv = None, "제목만", {}, ("", [])
     if refs:
-        text = prompt(kind, lines, now)
+        pv = prev_top(kind, now, data)
+        text = prompt(kind, lines, now, pv[1])
         ans, cost, why = ask(text)
         if ans and (v := parse_json(ans)):
             result, made_by = v, "haiku"
@@ -355,7 +379,7 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
                 result, made_by = v, "로컬 " + config.LOCAL_MODEL
             else:
                 notes.append(why or "로컬 답을 못 읽음")
-    out, dropped = clean(result, refs, kind) if result else (titles_only(refs), 0)
+    out, dropped = clean(result, refs, kind, pv) if result else (titles_only(refs), 0)
     if result and not out["sections"]:                 # 모델 답이 검사를 하나도 못 넘으면 제목만
         notes.append("모든 줄이 검사에서 빠짐")
         out, made_by = titles_only(refs), "제목만"
@@ -412,6 +436,25 @@ def latest(data: Path | None = None) -> dict[str, dict]:
     return out
 
 
+def find(q: str, days: int = 8, limit: int = 30, data: Path | None = None) -> list[dict]:
+    """지난 days일 판의 줄(제목·요약)에서 낱말 q가 든 것. 새 판이 먼저."""
+    q = q.strip().lower()[:30]
+    d = (data or config.DATA) / "briefs"
+    out: list[dict] = []
+    if not q or not d.exists():
+        return out
+    for f in sorted(d.glob("*.json"), reverse=True)[:days * 3]:
+        try:
+            b = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for sec in b.get("sections") or []:
+            for l in sec.get("lines") or []:
+                if q in f"{l.get('t', '')} {l.get('s', '')}".lower():
+                    out.append({"day": b.get("day"), "kind": b.get("kind"), "t": l.get("t", ""), "s": l.get("s", ""), "links": l.get("links") or []})
+    return out[:limit]
+
+
 def has(day: str, kind: str, data: Path | None = None) -> bool:
     return ((data or config.DATA) / "briefs" / f"{day}-{kind}.json").exists()
 
@@ -427,6 +470,23 @@ def due(now: datetime, data: Path | None = None) -> list[str]:
         if at - timedelta(minutes=config.LEAD_MIN) <= k <= at + timedelta(hours=config.LATE_OK_H) \
                 and not has(k.date().isoformat(), kind, data):
             out.append(kind)
+    return out
+
+
+def redo_due(now: datetime, data: Path | None = None) -> list[str]:
+    """오늘 판이 「제목만」으로 남았고 30분이 지났으면 다시 만들 판(늦게 켜진 날 요약 채우기). 시간 창은 due와 같다."""
+    k = now.astimezone(KST)
+    out = []
+    for kind, wd, h, m in config.SLOTS:
+        at = k.replace(hour=h, minute=m, second=0, microsecond=0)
+        if (wd is not None and k.weekday() != wd) or not at - timedelta(minutes=config.LEAD_MIN) <= k <= at + timedelta(hours=config.LATE_OK_H):
+            continue
+        try:
+            b = json.loads((( data or config.DATA) / "briefs" / f"{k.date().isoformat()}-{kind}.json").read_text(encoding="utf-8"))
+            if b.get("made_by") == "제목만" and now - datetime.fromisoformat(b["made_at"]) >= timedelta(minutes=30):
+                out.append(kind)
+        except (OSError, ValueError, KeyError):
+            pass
     return out
 
 
@@ -481,3 +541,40 @@ def translate(data: Path | None = None, events: Path | None = None, now: datetim
         tmp.write_text(json.dumps(have, ensure_ascii=False), encoding="utf-8")
         tmp.replace(f)
     return n, why
+
+
+# ── 「쉽게 풀어 줘」 ─────────────────────────────────────────────────────
+EXPLAIN_DAILY_CAP = 20      # 하루에 새로 AI에 묻는 수(같은 글은 저장해 둔 풀이를 다시 보여 주니 세지 않음)
+
+
+def explain(text: str, data: Path | None = None, ask=None, today: str | None = None) -> tuple[str | None, str]:
+    """어려운 줄을 쉬운 말 3줄로. (풀이, 못 한 까닭). 한 번 푼 글은 저장해 두고 다시 묻지 않는다."""
+    path = (data or config.DATA) / "explain.json"
+    day = today or datetime.now(timezone(timedelta(hours=9))).date().isoformat()
+    try:
+        st = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    if st.get("day") != day:
+        st = {"day": day, "n": 0, "done": {}}
+    key = hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+    if key in st["done"]:
+        return st["done"][key], ""
+    if st["n"] >= EXPLAIN_DAILY_CAP:
+        return None, "오늘 풀이는 여기까지예요. 내일 다시 눌러 주세요"
+    q = ("아래 뉴스 글에서 어려운 말(경제·금융·기술 용어)을 모르는 사람도 알게 풀어 쓴다. "
+         "딱 3줄, 한 줄에 한 문장, 일상에서 쓰는 쉬운 말로. 줄 앞에 기호·번호·별표를 붙이지 않는다. 글에 없는 사실은 보태지 않는다.\n\n" + text[:1200])
+    ans, _cost, why = (ask or call_ask)(q, timeout=120, feature="한숨에_쉽게풀기", max_tokens=300)
+    lines = [re.sub(r"^[\s\-*•\d.)]+", "", x).replace("**", "").strip() for x in (ans or "").splitlines()]
+    lines = [x for x in lines if x][:3]
+    if not lines:
+        return None, "풀이를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요"
+    out = "\n".join(lines)
+    st["n"] += 1
+    st["done"][key] = out
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return out, ""

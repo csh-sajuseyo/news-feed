@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -64,6 +64,55 @@ def meta() -> dict:
         stalled = False
     return {"name": config.APP_NAME, "ver": config.VER, "tabs": [{"key": k, "name": n} for k, n in config.TABS],
             "gathered_at": gather.last_gather(), "events_at": ev, "ai_stalled": stalled}
+
+
+def week_ago(data: Path, now: datetime | None = None) -> dict:
+    """기록(markets_history.jsonl)에서 7일 전쯤(앞뒤 1일 안, 가장 가까운 줄)의 값. 없으면 빈 칸."""
+    now = now or datetime.now(timezone.utc)
+    want, best, gap = now - timedelta(days=7), {}, timedelta(days=1)
+    try:
+        for ln in (data / "markets_history.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(ln)
+                d = abs(datetime.fromisoformat(r["at"]) - want)
+            except (ValueError, KeyError, TypeError):
+                continue
+            if d <= gap and isinstance(r.get("values"), dict):
+                best, gap = r["values"], d
+    except OSError:
+        pass
+    return best
+
+
+def today_view(data: Path | None = None, now: datetime | None = None) -> dict:
+    """수집기가 적어 둔 시장 숫자와 7일 안 일정(KST). 파일이 없거나 깨지면 그 칸만 비운다."""
+    data = data or config.ROOT / "data"
+    day = (now or datetime.now(timezone.utc)).astimezone(brief.KST).date()
+    first, last = day.isoformat(), (day + timedelta(days=7)).isoformat()
+
+    def read(name: str) -> dict:
+        try:
+            v = json.loads((data / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return v if isinstance(v, dict) else {}
+
+    items = read("markets.json").get("items") or {}
+    old = week_ago(data, now)
+    nums = []
+    for key in ("usdkrw", "btc", "us10y", "wti"):
+        it = items.get(key) or {}
+        if not isinstance(it.get("value"), (int, float)):
+            continue
+        n = {k: it.get(k) for k in ("short_ko", "value", "unit", "change_pct", "change_pp", "as_of", "url")}
+        w = old.get(key)
+        if isinstance(w, (int, float)) and w:
+            n["week_ago"] = w
+            n["week_chg"] = round(it["value"] - w, 2) if it.get("unit") == "%" else round((it["value"] / w - 1) * 100, 1)
+        nums.append(n)
+    events = sorted((e for e in read("calendar.json").get("events") or [] if first <= str(e.get("date_kst")) <= last),
+                    key=lambda e: str(e.get("at_utc")))
+    return {"nums": nums, "events": [{k: e.get(k) for k in ("date_kst", "time_kst", "name_ko", "url")} for e in events[:4]]}
 
 
 def tab_view(tab: str) -> dict:
@@ -118,6 +167,10 @@ class H(BaseHTTPRequestHandler):
             return self.js(meta())
         if p == "/api/briefs":
             return self.js({"briefs": brief.latest()})
+        if p == "/api/find":
+            return self.js({"found": brief.find(q.get("q", ""))})
+        if p == "/api/today":
+            return self.js(today_view())
         if p == "/api/tab":
             t = q.get("t", "")
             return self.js(tab_view(t)) if t in config.TAB_KEYS else self.js({"error": "탭"}, 400)
@@ -152,6 +205,9 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/api/subscribe", "/api/unsubscribe"):
             ok, why = push.subscribe(d.get("subscription"), u.path == "/api/subscribe")
             return self.js({"ok": ok, "why": why}, 200 if ok else 400)
+        if u.path == "/api/words":
+            ok, why = push.set_words(d.get("subscription"), d.get("follow"), d.get("mute"))
+            return self.js({"ok": ok, "why": why}, 200 if ok else 400)
         if u.path == "/api/awkward":   # 줄 안의 「어색해요」 단추 → 공용 모음(다음 다듬기 때 본보기로 쓰임)
             t = d.get("text")
             if not isinstance(t, str) or not t.strip():
@@ -164,6 +220,12 @@ class H(BaseHTTPRequestHandler):
                 log(f"어색해 기록 실패: {type(e).__name__}: {e}")
                 return self.js({"ok": False}, 500)
             return self.js({"ok": True})
+        if u.path == "/api/explain":   # 「쉽게 풀어 줘」: 줄 하나를 쉬운 말 3줄로(AI 소액, 하루 상한)
+            t = d.get("text")
+            if not isinstance(t, str) or not t.strip():
+                return self.js({"error": "글이 없어요"}, 400)
+            out, why = brief.explain(t.strip())
+            return self.js({"text": out} if out else {"error": why}, 200 if out else 503)
         return self.js({"error": "없음"}, 404)
 
 
@@ -256,8 +318,9 @@ def loop() -> None:
             last_tr = time.time()
             threading.Thread(target=run_translate, daemon=True).start()
         try:
-            for kind in brief.due(now):
-                key = (now.astimezone(brief.KST).date().isoformat(), kind)
+            day = now.astimezone(brief.KST).date().isoformat()
+            for kind, redo in [(k, "") for k in brief.due(now)] + [(k, "-다시") for k in brief.redo_due(now)]:
+                key = (day, kind + redo)
                 if key not in tried:                     # 같은 판은 하루 한 번만 시도
                     tried.add(key)
                     threading.Thread(target=run_brief, args=(kind,), daemon=True).start()
@@ -267,8 +330,11 @@ def loop() -> None:
             r = push.morning_push(brief.latest().get("morning"), datetime.now())
             if r.startswith("보냄"):
                 log(f"아침 알림: {r}")
+            r = push.word_push(datetime.now())
+            if r.startswith("보냄") and r != "보냄 0":
+                log(f"낱말 알림: {r}")
         except Exception as e:
-            log(f"아침 알림 실패: {type(e).__name__}: {e}")
+            log(f"알림 실패: {type(e).__name__}: {e}")
         time.sleep(60)
 
 

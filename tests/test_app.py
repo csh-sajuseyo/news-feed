@@ -142,6 +142,18 @@ def test_due_slots(tmp_path):
     assert brief.due(at(2026, 12, 15, 18, 40), tmp_path) == []                  # 이미 있으면 안 만듦
 
 
+def test_redo_due_title_only(tmp_path):
+    kst = brief.KST
+    now = datetime(2026, 12, 15, 8, 0, tzinfo=kst)
+    (tmp_path / "briefs").mkdir()
+    f = tmp_path / "briefs" / "2026-12-15-morning.json"
+    mk = lambda by, mins: f.write_text(json.dumps({"made_by": by, "made_at": (now - timedelta(minutes=mins)).isoformat()}), encoding="utf-8")
+    mk("제목만", 40); assert brief.redo_due(now, tmp_path) == ["morning"]
+    mk("제목만", 10); assert brief.redo_due(now, tmp_path) == []        # 30분 안이면 기다림
+    mk("haiku", 40); assert brief.redo_due(now, tmp_path) == []         # 요약이 있으면 건드리지 않음
+    mk("제목만", 40); assert brief.redo_due(now.replace(hour=11), tmp_path) == []   # 창이 지나면 안 함
+
+
 BORING = [   # 12-12 실제로 나온 뻔한 말·번역투 — 이런 줄은 화면에 나오면 안 된다
     "AI 기술의 급격한 발전과 글로벌 경제·정치적 긴장 속에서 자산과 보안의 중요성이 커지는 시점이다.",
     "가상화폐는 AI의 선호 통화가 될 전망이며 디지털 유로의 암호화폐 유연성도 논의된다.",
@@ -387,3 +399,99 @@ def test_polish_retries_only_flagged_lines():
     n, c, _ = brief.apply_polish(out, polish, [])
     if brief._flagged({"x": "이 정책은 시장에 달려 있다"}):    # 공용 검사가 있는 PC에서만 두 번째 판을 확인
         assert len(seen) == 2 and "top0.body=" in seen[1] and out["top3"][0]["body"] == "시장이 좌우한다" and c["usd"] == 0.02
+
+
+def test_follow_only_valid_and_checked(env):
+    data, ev, st = env
+    refs, _ = brief.collect_input("evening", NOW, data, ev)
+    n = next(iter(refs))
+    def one(f):
+        top = [{"title": "서울 전셋값 3주째 상승", "body": "구청이 집계한 전셋값이 올랐다.", "r": [n], "follow": f}]
+        return brief.clean({"sections": [], "top3": top}, refs, "evening", ("12-14 저녁", ["서울 전셋값 오름"]))[0]["top3"][0]
+    ok = one({"p": 1, "now": "이틀째 오르며 상승 폭이 0.1%p 커졌다"})
+    assert ok["follow"] == {"when": "12-14 저녁", "was": "서울 전셋값 오름", "now": "이틀째 오르며 상승 폭이 0.1%p 커졌다"}
+    for bad in ({"p": 2, "now": "이틀째 오르며 상승 폭이 커졌다"}, {"p": 1, "now": "짧음"}, {"p": "1", "now": "이틀째 오르며 상승 폭이 커졌다"}, "x"):
+        assert "follow" not in one(bad)
+    assert "P1. 서울 전셋값 오름" in brief.prompt("evening", [], NOW, ["서울 전셋값 오름"])
+    assert "지난 판 핵심" not in brief.prompt("evening", [], NOW)
+
+
+def test_find_in_recent_briefs(tmp_path):
+    d = tmp_path / "briefs"
+    d.mkdir()
+    for day, t in (("2026-12-14", "환율 급등"), ("2026-12-15", "마포 집값")):
+        (d / f"{day}-morning.json").write_text(json.dumps({"day": day, "kind": "morning", "sections": [{"lines": [{"t": t, "s": "", "links": []}]}]}), encoding="utf-8")
+    assert [x["t"] for x in brief.find("환율", data=tmp_path)] == ["환율 급등"]
+    assert brief.find(" ", data=tmp_path) == [] and brief.find("없는말", data=tmp_path) == []
+
+
+def test_word_push_follow_mute_and_daily_cap(tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    ua = ec.generate_private_key(ec.SECP256R1())
+    pub = ua.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": push.b64u(pub), "auth": push.b64u(b"0123456789abcdef")}}
+    kst = timezone(timedelta(hours=9))
+    now = datetime(2026, 12, 15, 9, 0, tzinfo=kst)
+    tab = next(t for t in config.TAB_KEYS if t != "ai")   # AI 칸은 AI 무관 기사를 뺌
+    rows = [{"id": f"i{i}", "tab": tab, "title": t, "url": f"https://x.example/{i}", "source": f"s{i}",
+             "published_at": (now - timedelta(minutes=10 * (i + 1))).astimezone(timezone.utc).isoformat(timespec="seconds")}
+            for i, t in enumerate(["마포구 재개발 승인", "연예 소식 마포 나들이", "서울 날씨 맑음"])]
+    (tmp_path / "items.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    sent = []
+
+    class R:
+        status = 201
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def opener(req, timeout):
+        sent.append(req)
+        return R()
+
+    kw = dict(data=tmp_path, keydir=tmp_path / "k", opener=opener)
+    assert push.word_push(now, **kw) == "낱말 없음"
+    assert push.set_words(sub, ["마포"], [], data=tmp_path)[0] is False        # 알림이 꺼진 폰은 안 받는다
+    assert push.subscribe(sub, True, data=tmp_path) == (True, "켬")
+    assert push.set_words(sub, ["마포"], ["연예"], data=tmp_path) == (True, "저장")
+    assert push.subscribe(sub, True, data=tmp_path)[0] and push.jread(tmp_path / "subs.json", {})[push.sub_id(sub)]["words"] == ["마포"]
+    assert push.word_push(now.replace(hour=22), **kw) == "시간 밖"
+    assert push.word_push(now, **kw) == "보냄 1" and len(sent) == 1            # 「연예」 든 줄은 빼고 한 건
+    assert push.word_push(now, **kw) == "보냄 0"                               # 같은 줄은 다시 안 보냄
+    assert push.word_push(now, **kw) == "보냄 0"
+
+
+def test_explain_caps_and_caches(tmp_path):
+    from app import brief
+    n = []
+    def ask(q, **k):
+        n.append(1)
+        return "- 첫째 줄\n**둘째 줄**\n셋째 줄\n넷째 줄", {}, ""
+    out, _ = brief.explain("금리 인상", tmp_path, ask, "2026-12-16")
+    assert out == "첫째 줄\n둘째 줄\n셋째 줄"
+    assert brief.explain("금리 인상", tmp_path, ask, "2026-12-16")[0] == out and len(n) == 1   # 같은 글은 다시 묻지 않음
+    for i in range(brief.EXPLAIN_DAILY_CAP):
+        brief.explain(f"글{i}", tmp_path, ask, "2026-12-16")
+    out, why = brief.explain("새 글", tmp_path, ask, "2026-12-16")
+    assert out is None and "내일" in why
+    assert brief.explain("새 글", tmp_path, ask, "2026-12-17")[0]   # 날이 바뀌면 다시
+    assert brief.explain("빈 답", tmp_path, lambda q, **k: ("", {}, "x"), "2026-12-18")[0] is None
+
+def test_relative_time_is_vague():
+    from app import brief
+    assert brief.vague("방금 전(0시간 전) 달러가 올랐다") and brief.vague("3시간 전 밀렸다") and not brief.vague("15일 밤 달러가 올랐다")
+
+def test_screen_text_clean(tmp_path):
+    """12-15 사용자 눈 점검에서 본 나쁜 예: 제목의 &quot; 날것, AI 칸에 AI와 무관한 IT지 기사, 「3가지」 고정 글."""
+    t = (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
+    gather._events_cache["path"] = None
+    rows = [{"id": "a", "tab": "ai", "source": "블로터", "title": "사조그룹, 계열사 지분 재편 속도…사조대림 역할 확대", "url": "https://a", "published_at": t},
+            {"id": "b", "tab": "ai", "source": "전자신문", "title": "곤룡포 시계부터 판옥선 블록까지…와디즈 'K헤리티지' 펀딩액 2배", "url": "https://b", "published_at": t},
+            {"id": "c", "tab": "ai", "source": "블로터", "title": "HD현대일렉트릭, AI 전력망 정조준", "url": "https://c", "published_at": t},
+            {"id": "d", "tab": "ai", "source": "AI타임스", "title": "메리엄-웹스터, 올해의 단어는 '에이전시'", "url": "https://d", "published_at": t},
+            {"id": "e", "tab": "econ", "source": "아주경제", "title": "&quot;엔비디아, 빅테크에 결제 유예&quot;", "url": "https://e", "published_at": t}]
+    (tmp_path / "items.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    ev = tmp_path / "none.jsonl"
+    assert sorted(r["id"] for r in gather.tab_items("ai", now=NOW, data=tmp_path, events=ev)) == ["c", "d"]
+    assert gather.tab_items("econ", now=NOW, data=tmp_path, events=ev)[0]["title"] == '"엔비디아, 빅테크에 결제 유예"'
+    assert "핵심 소식 3가지" not in (Path(config.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
