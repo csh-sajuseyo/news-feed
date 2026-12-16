@@ -500,3 +500,13 @@ def test_screen_text_clean(tmp_path):
     assert sorted(r["id"] for r in gather.tab_items("ai", now=NOW, data=tmp_path, events=ev)) == ["c", "d"]
     assert gather.tab_items("econ", now=NOW, data=tmp_path, events=ev)[0]["title"] == '"엔비디아, 빅테크에 결제 유예"'
     assert "핵심 소식 3가지" not in (Path(config.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
+
+
+def test_trim_repeat_drops_only_sentence_that_restates_title():
+    t = "구글 딥마인드, 음악 생성 모델 Lyria 4 공개"
+    out = {"sections": [{"lines": [
+        {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 발표했다. 사람과 함께 곡을 만든다."},
+        {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다."},
+        {"t": t, "s": ""}]}]}
+    assert brief.trim_repeat(out) == 1
+    assert [l["s"] for l in out["sections"][0]["lines"]] == ["사람과 함께 곡을 만든다.", "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다.", ""]
