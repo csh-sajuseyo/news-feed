@@ -47,7 +47,8 @@ def prompt(kind: str, lines: list[str], now: datetime, prev: list[str] | None = 
     extra = ('"next_watch": ["다음 주에 볼 신호 2~3개, 한 줄씩"],' if kind == "weekly" else "")
     sig = ('"signals": [{"title": "AI·기술 신호 한 줄(우리 말)", "gist": "왜 신호인가 한 줄", "ref": 번호}],'
            if kind == "morning" else "")
-    rule_sig = ("- signals: ai 탭에서 3개. 새 능력 / 값이 크게 내림 / 규제·제도 변화 / 「다음에 이게 나오면 흐름이 맞다」로 쓸 수 있는 것.\n"
+    # 12-16 성현님 「흐름이 맞다 어색한 번역」 — 예전 지시문의 틀말을 Haiku가 그대로 베꼈다. 틀말 대신 꼴 예만 준다.
+    rule_sig = ("- signals: ai 탭에서 3개(새 능력 / 값이 크게 내림 / 규제·제도 변화). gist = 앞으로 무엇을 보면 되는지 한국 신문 문장 한 줄: 누가 무엇을 하면 무슨 뜻인지 쓴다. 꼴 예(내용은 쓰지 마라): 「다른 회사도 다음 달 비슷한 비서 AI를 내놓으면 경쟁이 본격화했다는 뜻이다」. 「흐름이 맞다」「~로 이어질지 주목」처럼 영어를 옮긴 틀말은 쓰지 마라.\n"
                 if kind == "morning" else "")
     fol = ""
     if prev and kind != "weekly":
@@ -234,9 +235,9 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
                 continue
             rs = _refs(s.get("ref"), refs)
             title = str(s.get("title") or "").strip()[:160]
-            if rs and title and not copied(title, titles) and not vague(title):
+            if rs and title and not copied(title, titles) and not vague(title) and not banned(title):
                 sigs.append({**link(rs[0], refs), "headline": refs[rs[0]]["title"], "title": title,   # title = 우리 말(원 제목은 headline)
-                             "gist": "" if vague(gist := str(s.get("gist") or "").strip()[:200]) else gist})
+                             "gist": "" if vague(gist := str(s.get("gist") or "").strip()[:200]) or banned(gist) else gist})
         out["signals"] = sigs[:3]
     return out, dropped
 

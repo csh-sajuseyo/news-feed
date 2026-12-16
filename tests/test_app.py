@@ -185,6 +185,11 @@ def test_vague_lines_dropped(env):
     sig = brief.clean({"sections": [], "signals": [{"title": "미국 AI 다운로드 실명제 법안 발의", "ref": ai[0],
                                                     "gist": "능력이 예상을 넘으면 흐름이 번질 때 맞는 방향이다."}]}, refs, "morning")[0]["signals"]
     assert sig[0]["gist"] == ""
+    # 12-16 성현님 「흐름이 맞다 어색한 번역」: 실제 12-16 아침 판 신호 설명. 공용 금지 목록(번역투)으로 비우고, 지시문도 틀말을 주지 않는다
+    sig = brief.clean({"sections": [], "signals": [{"title": "미국 AI 다운로드 실명제 법안 발의", "ref": ai[0],
+                                                    "gist": "G20 도럴 선언처럼 국가 간 AI 규제 공조 문구가 늘면 흐름이 맞다."}]}, refs, "morning")[0]["signals"]
+    assert sig[0]["gist"] == ""
+    assert "흐름이 맞다」로" not in brief.prompt("morning", ["[1] (ai) x — y"], NOW)
 
 
 def test_summary_copy_dropped(env):
