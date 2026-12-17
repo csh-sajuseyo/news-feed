@@ -507,6 +507,7 @@ def test_trim_repeat_drops_only_sentence_that_restates_title():
     out = {"sections": [{"lines": [
         {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 발표했다. 사람과 함께 곡을 만든다."},
         {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다."},
-        {"t": t, "s": ""}]}]}
+        {"t": t, "s": ""},
+        {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."}]}]}
     assert brief.trim_repeat(out) == 1
-    assert [l["s"] for l in out["sections"][0]["lines"]] == ["사람과 함께 곡을 만든다.", "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다.", ""]
+    assert [l["s"] for l in out["sections"][0]["lines"]] == ["사람과 함께 곡을 만든다.", "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다.", "", "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."]

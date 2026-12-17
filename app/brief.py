@@ -355,15 +355,26 @@ def _bigrams(s: str) -> set[str]:
     return {s[i:i + 2] for i in range(len(s) - 1)}
 
 
+# shortcut: 낱말 앞 두 글자 비교라 같은 뜻 다른 말은 「새 낱말」로 보고 남긴다. 남는 되풀이가 거슬리면 형태소 분석.
+_JOSA = re.compile(r"(?:(?<=..)|(?<=\d))(에서|으로|을|를|이|가|은|는|에|의|와|과|도|로)$")
+_SAY = re.compile(r"(발표|공개|밝|전했|말했|시작)")   # 알림 꼴 서술어는 새 사실로 치지 않는다
+
+
+def _adds_word(first: str, title: str) -> bool:
+    t = re.sub(r"[^가-힣A-Za-z0-9]", "", title)
+    return any(_JOSA.sub("", w)[:2] not in t and not _SAY.match(w) for w in re.findall(r"[가-힣A-Za-z0-9]+", first))
+
+
 def trim_repeat(out: dict) -> int:
-    """요약 첫 문장이 제목을 되풀이하기만 하면 뺀다(새 숫자가 있으면 둔다). 뺀 줄 수."""
+    """요약 첫 문장이 제목을 되풀이하기만 하면 뺀다(제목에 없는 낱말·숫자가 있으면 둔다). 뺀 줄 수."""
     n = 0
     for sec in out.get("sections") or []:
         for ln in sec["lines"]:
             first, *rest = re.split(r"(?<=다\.)\s+", ln["s"], maxsplit=1)
             t, f = _bigrams(ln["t"]), _bigrams(first)
             if (f and len(t & f) >= 0.6 * len(t) and len(t & f) >= 0.5 * len(f)
-                    and set(re.findall(r"\d+", first)) <= set(re.findall(r"\d+", ln["t"]))):
+                    and set(re.findall(r"\d+", first)) <= set(re.findall(r"\d+", ln["t"]))
+                    and not _adds_word(first, ln["t"])):
                 ln["s"], n = "".join(rest), n + 1
     return n
 
