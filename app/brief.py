@@ -64,7 +64,7 @@ def prompt(kind: str, lines: list[str], now: datetime, prev: list[str] | None = 
   나쁜 예: 「AI 기술의 급격한 발전으로 보안의 중요성이 커지는 시점이다」 — 누가·무엇이 없는 뻔한 말.
 - 「방금 전」「N시간 전」「N분 전」 같은 상대 시간은 쓰지 마라(글은 몇 시간 뒤에 읽힌다). 「오늘 아침」「15일 밤」처럼 쓴다.
 - 이런 말은 쓰지 마라: {', '.join(VAGUE)}. 번역투 「~가 제기된다/논의된다/강조된다」 대신 누가 무엇을 말했는지 그대로 써라.
-- s(펼치면 보이는 요약) = 2~3문장, 합쳐 150자 안팎, 평서문(「~했다」, 「~습니다」 금지). 제목·설명에 있는 사실만 네 말로. 설명 문장을 그대로 옮기지 마라.
+- s(펼치면 보이는 요약) = 2~3문장, 합쳐 150자 안팎, 평서문(「~했다」, 「~습니다」 금지). 제목·설명에 있는 사실만 네 말로. 첫 문장부터 t에 없는 사실을 써라(t를 되풀이하지 마라). 설명 문장을 그대로 옮기지 마라.
 - 제목 문장을 그대로 옮기지 마라. 영어 제목도 한국어로 풀어 써라.
 - 목록에 없는 사실·숫자를 지어내지 마라. 줄마다 근거 기사 번호(r)를 1~3개 붙여라.
 - 전망·의혹·발의·주장은 단계를 밝혀라(「~전망」「~의혹 보도(상대는 부인)」「법안 발의」). 「~했다」로 단정하지 말고, 제목·설명보다 센 말로 바꾸지 마라(「주춤」을 「꺾였다」로 쓰지 마라). 해설 기사의 제도를 「새로 나왔다」고 쓰지 마라.
@@ -277,6 +277,7 @@ def call_local(text: str, timeout: float = 1800) -> tuple[str | None, str]:
 POLISH_RULES = """아래 JSON의 글을 자연스러운 한국 신문 문장으로 다듬어라. 뜻·숫자·사실은 그대로, 새 사실은 더하지 마라.
 - 번역투(「~에 대한」「~로 인해」「~할 필요가 있다」「~로 예상된다」)와 「독자」「공무원 독자」 같은 호칭을 없애라.
 - 첫 문장은 누가·무엇을·얼마나, 한 문장에 한 사실. 「이는 ~와 맞닿아 있다」 「~는 참고할 만하다」 같은 의미 붙이기 문장은 빼라.
+- 「.s」 값은 같은 줄 「.t」 제목을 되풀이하지 마라. 제목에 없는 사실부터 쓴다.
 - 키와 개수는 그대로. 값만 고쳐 JSON 하나로, 설명·코드 울타리 없이 답하라.
 
 """
@@ -349,6 +350,35 @@ def awkward_count(out: dict) -> int | None:
         return None
 
 
+def _bigrams(s: str) -> set[str]:
+    s = re.sub(r"[^가-힣A-Za-z0-9]", "", s)
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+# shortcut: 낱말 앞 두 글자 비교라 같은 뜻 다른 말은 「새 낱말」로 보고 남긴다. 남는 되풀이가 거슬리면 형태소 분석.
+_JOSA = re.compile(r"(?:(?<=..)|(?<=\d))(에서|으로|을|를|이|가|은|는|에|의|와|과|도|로)$")
+_SAY = re.compile(r"(발표|공개|밝|전했|말했|시작)")   # 알림 꼴 서술어는 새 사실로 치지 않는다
+
+
+def _adds_word(first: str, title: str) -> bool:
+    t = re.sub(r"[^가-힣A-Za-z0-9]", "", title)
+    return any(_JOSA.sub("", w)[:2] not in t and not _SAY.match(w) for w in re.findall(r"[가-힣A-Za-z0-9]+", first))
+
+
+def trim_repeat(out: dict) -> int:
+    """요약 첫 문장이 제목을 되풀이하기만 하면 뺀다(제목에 없는 낱말·숫자가 있으면 둔다). 뺀 줄 수."""
+    n = 0
+    for sec in out.get("sections") or []:
+        for ln in sec["lines"]:
+            first, *rest = re.split(r"(?<=다\.)\s+", ln["s"], maxsplit=1)
+            t, f = _bigrams(ln["t"]), _bigrams(first)
+            if (f and len(t & f) >= 0.6 * len(t) and len(t & f) >= 0.5 * len(f)
+                    and set(re.findall(r"\d+", first)) <= set(re.findall(r"\d+", ln["t"]))
+                    and not _adds_word(first, ln["t"])):
+                ln["s"], n = "".join(rest), n + 1
+    return n
+
+
 def titles_only(refs: dict[int, dict]) -> dict:
     """AI 없이: 탭마다 최신 제목 3개(제목 그대로, 링크와 함께)."""
     sections = []
@@ -389,6 +419,8 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
         if c2.get("usd") is not None:
             cost = {**cost, "usd": round((cost.get("usd") or 0) + c2["usd"], 6)}
         notes.append(f"다듬기 {n}곳" + (f" ({why})" if why else ""))
+    if n := trim_repeat(out):
+        notes.append(f"제목 되풀이 {n}곳 뺌")
     day = now.astimezone(KST).date().isoformat()
     b = {"kind": kind, "name": SPEC[kind][3], "day": day, "made_at": iso(now), "made_by": made_by,
          "usd": cost.get("usd"), "items_in": len(refs), "dropped": dropped, "awkward": awkward_count(out),
