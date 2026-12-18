@@ -376,6 +376,15 @@ def test_same_event_grouped_and_one_source_capped(tmp_path):
     assert [r["published_at"] for r in rows] == sorted((r["published_at"] for r in rows), reverse=True)
 
 
+def test_signals_are_polished_and_flagged_extras_blanked(monkeypatch):
+    out = {"one_line": "", "top3": [], "sections": [{"lines": [{"t": "제목 줄이다", "s": "걸리는 요약"}]}],
+           "signals": [{"title": "신호 제목", "gist": "원래 풀이"}]}
+    monkeypatch.setattr(brief, "_flagged", lambda t: {k: "억지 연결" for k, v in t.items() if v == "걸리는 요약"})
+    brief.apply_polish(out, lambda text: (json.dumps({"sig0.gist": "고친 풀이"}, ensure_ascii=False), {}, ""), [])
+    assert out["signals"][0]["gist"] == "고친 풀이"
+    assert out["sections"][0]["lines"][0] == {"t": "제목 줄이다", "s": ""}
+
+
 def test_polish_replaces_only_safe_lines(env):
     data, ev, _ = env
     refs, _ = brief.collect_input("evening", NOW, data, ev)

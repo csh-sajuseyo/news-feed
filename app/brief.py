@@ -98,7 +98,7 @@ def parse_json(text: str) -> dict | None:
 # 뻔한 말·번역투 — 이 말이 든 줄은 버리고, 「왜 중요」·요약은 비운다(12-12 성현님: 누가·무엇을·숫자가 든 문장만)
 VAGUE = ("중요성이 커", "중요해지고", "중요성이 부각", "중요성이 강조", "급격한 발전", "시점이다", "제기된다", "논의된다",
          "강조된다", "주목된다", "관심이 쏠", "귀추가", "눈길을 끈다", "필요성이 커", "패러다임", "가속화되고",
-         "새로운 국면", "간접 영향", "변화가 예상", "핵심 축", "핵심으로 자리", "자리 잡고 있다", "직결된다",
+         "새로운 국면", "간접 영향", "흐름이 겹", "변화가 예상", "핵심 축", "핵심으로 자리", "자리 잡고 있다", "직결된다",
          # 12-13 Opus 검토에서 더함(정상 줄을 버리지 않을 것만; 「기세다」「청신호」는 숫자 든 좋은 줄에도 나와서 뺌)
          "점검할 만하", "첫 신호다", "맞는 방향이다", "이어질 것으로 본다", "시사한다", "주목할 만하", "촉각을 곤두")
 STYLE_BAN = Path(r"C:\CodexProjects\_shared\한국어문체_금지.json")   # 한장에가 키우는 공용 목록(뻔한말·금지 직역 투)
@@ -275,6 +275,7 @@ def call_local(text: str, timeout: float = 1800) -> tuple[str | None, str]:
 
 
 POLISH_RULES = """아래 JSON의 글을 자연스러운 한국 신문 문장으로 다듬어라. 뜻·숫자·사실은 그대로, 새 사실은 더하지 마라.
+- 「~하면 ~라는 뜻이다」처럼 조건을 단 문장은 「~할 것으로 보인다」 같은 전망으로 바꾸지 마라.
 - 번역투(「~에 대한」「~로 인해」「~할 필요가 있다」「~로 예상된다」)와 「독자」「공무원 독자」 같은 호칭을 없애라.
 - 첫 문장은 누가·무엇을·얼마나, 한 문장에 한 사실. 「이는 ~와 맞닿아 있다」 「~는 참고할 만하다」 같은 의미 붙이기 문장은 빼라.
 - 「.s」 값은 같은 줄 「.t」 제목을 되풀이하지 마라. 제목에 없는 사실부터 쓴다.
@@ -290,6 +291,8 @@ def _texts(out: dict) -> dict[str, str]:
     for i, s in enumerate(out.get("sections") or []):
         for j, ln in enumerate(s["lines"]):
             d[f"s{i}.{j}.t"], d[f"s{i}.{j}.s"] = ln["t"], ln["s"]
+    for i, g in enumerate(out.get("signals") or []):     # 「기술 신호」도 화면 글 — 다듬고 센다
+        d[f"sig{i}.title"], d[f"sig{i}.gist"] = g["title"], g["gist"]
     return {k: v for k, v in d.items() if v}
 
 
@@ -326,6 +329,9 @@ def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
         for k, x in ok.items():
             if k == "one_line":
                 out["one_line"] = x
+            elif k.startswith("sig"):
+                i, f = k[3:].split(".")
+                out["signals"][int(i)][f] = x
             elif k.startswith("top"):
                 i, f = k[3:].split(".")
                 out["top3"][int(i)][f] = x
@@ -337,7 +343,20 @@ def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
         src = {k: t for k, t in _texts(out).items() if k in bad}
         hint = "아래 글은 다듬은 뒤에도 문체 검사에 걸렸다. 걸린 규칙: " + "; ".join(f"{k}={r}" for k, r in bad.items()) + ". 그 점을 고쳐 다시 써라.\n"
         why = ""
+    _blank_flagged(out)
     return total, ({"usd": usd} if usd is not None else {}), why
+
+
+def _blank_flagged(out: dict) -> None:
+    """두 번 다듬어도 문체 검사에 걸린 덧붙임 글(펼친 요약·신호 풀이)은 비운다. 긴 문장·토막 문장은 읽히므로 남긴다."""
+    bad = {k for k, r in _flagged(_texts(out)).items() if set(r.split(", ")) - {"긴 문장", "토막 문장 연속"}}
+    for i, s in enumerate(out.get("sections") or []):
+        for j, ln in enumerate(s["lines"]):
+            if f"s{i}.{j}.s" in bad:
+                ln["s"] = ""
+    for i, g in enumerate(out.get("signals") or []):
+        if f"sig{i}.gist" in bad:
+            g["gist"] = ""
 
 
 def awkward_count(out: dict) -> int | None:
