@@ -376,6 +376,15 @@ def test_same_event_grouped_and_one_source_capped(tmp_path):
     assert [r["published_at"] for r in rows] == sorted((r["published_at"] for r in rows), reverse=True)
 
 
+def test_signals_are_polished_and_flagged_extras_blanked(monkeypatch):
+    out = {"one_line": "", "top3": [], "sections": [{"lines": [{"t": "제목 줄이다", "s": "걸리는 요약"}]}],
+           "signals": [{"title": "신호 제목", "gist": "원래 풀이"}]}
+    monkeypatch.setattr(brief, "_flagged", lambda t: {k: "억지 연결" for k, v in t.items() if v == "걸리는 요약"})
+    brief.apply_polish(out, lambda text: (json.dumps({"sig0.gist": "고친 풀이"}, ensure_ascii=False), {}, ""), [])
+    assert out["signals"][0]["gist"] == "고친 풀이"
+    assert out["sections"][0]["lines"][0] == {"t": "제목 줄이다", "s": ""}
+
+
 def test_polish_replaces_only_safe_lines(env):
     data, ev, _ = env
     refs, _ = brief.collect_input("evening", NOW, data, ev)
@@ -500,3 +509,14 @@ def test_screen_text_clean(tmp_path):
     assert sorted(r["id"] for r in gather.tab_items("ai", now=NOW, data=tmp_path, events=ev)) == ["c", "d"]
     assert gather.tab_items("econ", now=NOW, data=tmp_path, events=ev)[0]["title"] == '"엔비디아, 빅테크에 결제 유예"'
     assert "핵심 소식 3가지" not in (Path(config.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
+
+
+def test_trim_repeat_drops_only_sentence_that_restates_title():
+    t = "구글 딥마인드, 음악 생성 모델 Lyria 4 공개"
+    out = {"sections": [{"lines": [
+        {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 발표했다. 사람과 함께 곡을 만든다."},
+        {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다."},
+        {"t": t, "s": ""},
+        {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."}]}]}
+    assert brief.trim_repeat(out) == 1
+    assert [l["s"] for l in out["sections"][0]["lines"]] == ["사람과 함께 곡을 만든다.", "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다.", "", "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."]

@@ -78,3 +78,12 @@ def test_ai_status_brief_stalled():
     now = datetime(2026, 12, 14, 0, 0, tzinfo=timezone.utc)
     assert ai_status([], now, True, "2026-12-12T05:21:46+00:00")["message"] == "브리핑 멈춤"
     assert ai_status([], now, True, "2026-12-13T20:00:00+00:00")["stalled"] is False
+
+
+def test_meta_passes_stall_message(tmp_path, monkeypatch):
+    from app import server, config
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "feed.json").write_text(json.dumps({"ai_status": {"stalled": True, "message": "브리핑 멈춤"}}), encoding="utf-8")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    m = server.meta()
+    assert m["ai_stalled"] is True and m["ai_message"] == "브리핑 멈춤"

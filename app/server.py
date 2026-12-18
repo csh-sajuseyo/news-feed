@@ -59,11 +59,12 @@ def meta() -> dict:
     except OSError:
         ev = None
     try:  # 뉴스 판단(분류)이 멈췄는지: 수집기가 feed.json에 적는다
-        stalled = bool(json.loads((config.ROOT / "data" / "feed.json").read_text(encoding="utf-8")).get("ai_status", {}).get("stalled"))
+        st = json.loads((config.ROOT / "data" / "feed.json").read_text(encoding="utf-8")).get("ai_status", {})
+        stalled, msg = bool(st.get("stalled")), st.get("message") or ""
     except (OSError, ValueError):
-        stalled = False
+        stalled, msg = False, ""
     return {"name": config.APP_NAME, "ver": config.VER, "tabs": [{"key": k, "name": n} for k, n in config.TABS],
-            "gathered_at": gather.last_gather(), "events_at": ev, "ai_stalled": stalled}
+            "gathered_at": gather.last_gather(), "events_at": ev, "ai_stalled": stalled, "ai_message": msg}
 
 
 def week_ago(data: Path, now: datetime | None = None) -> dict:
