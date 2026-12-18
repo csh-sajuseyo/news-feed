@@ -243,7 +243,7 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
 
 
 # ── 부르는 길 ─────────────────────────────────────────────────────────────
-def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리핑", max_tokens: int = 4000,
+def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리핑", max_tokens: int = 8000,
              model: str = "haiku") -> tuple[str | None, dict, str]:
     """(답, 비용 정보, 실패 까닭). 상한·막힘이면 답 None."""
     with tempfile.TemporaryDirectory() as d:
