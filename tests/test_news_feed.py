@@ -108,3 +108,10 @@ def test_key_only_from_dotenv(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("NEWS_FEED_DAILY_USD_CAP=0.5\n", encoding="utf-8")
     cfg = load_config(tmp_path / ".env")
     assert cfg["api_key"] == "" and cfg["cap"] == 0.5
+
+
+def test_drop_stale_lines_removes_relative_time():
+    from news_feed.feed import drop_stale_lines
+    b = {"id": "x", "situation": [{"text": "방금 전(0시간 전) 달러"}, {"text": "이란이 메시지를 냈다"}]}
+    assert drop_stale_lines(b)["situation"] == [{"text": "이란이 메시지를 냈다"}]
+    assert drop_stale_lines(None) is None

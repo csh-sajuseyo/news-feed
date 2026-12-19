@@ -5,6 +5,7 @@ Format: docs/FEED-FORMAT.md. Bump FEED_VERSION on breaking changes.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -86,6 +87,17 @@ def ai_status(rows: list[dict], now: datetime, ai_on: bool, brief_at: str = "") 
             "message": "판단 멈춤" if stalled else "브리핑 멈춤" if brief_old else ""}
 
 
+REL_TIME = re.compile(r"방금 전|\d+\s*(?:시간|분) 전")
+
+
+def drop_stale_lines(b: dict | None) -> dict | None:
+    """옛 판은 몇 시간 뒤에도 읽힌다: 「0시간 전」 같은 상대 시간 줄은 화면에 내지 않는다(AI가 멈춰 새 판이 없을 때도)."""
+    if not b:
+        return b
+    return {k: [x for x in v if not REL_TIME.search(str(x.get("text", "")))] if isinstance(v, list) and v and isinstance(v[0], dict) else v
+            for k, v in b.items()}
+
+
 def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], sources: dict[str, str],
                now: datetime | None = None, summary_status: str = "off", ai_plus: dict | None = None,
                brief: bool = True, ai_on: bool = True) -> dict:
@@ -118,7 +130,7 @@ def build_feed(data_dir: Path, markets: dict[str, Any], calendar: list[dict], so
     return {
         "version": FEED_VERSION,
         "generated_at": now.isoformat(timespec="seconds"),
-        "brief": briefs[-1] if briefs else None,
+        "brief": drop_stale_lines(briefs[-1]) if briefs else None,
         "markets": {"line_ko": market_line(markets), "items": markets},
         "calendar_7d": upcoming(calendar, now, 7),
         "calendar_later": later(calendar, now),
