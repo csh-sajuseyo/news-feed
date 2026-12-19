@@ -121,9 +121,10 @@ const syncFold = () => { const f = $('#foldall'); if (f) f.textContent = [...doc
 function step(b, d) {         // 펼친 기사에서 이전·다음 기사로(접힌 섹션은 건너뜀)
   const all = [...document.querySelectorAll('#view .row-btn')].filter((x) => x.offsetParent);
   const n = all[all.indexOf(b) + d];
-  if (!n) return;
+  if (!n) return false;
   setOpen(b, false); setOpen(n, true);
   n.closest('li').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  return true;
 }
 const head = (title, meta) => el('div', { class: 'section-head' }, el('h2', { class: 't-head sec-title', text: title }), meta ? el('span', { class: 't-meta', text: meta }) : null);
 
@@ -432,7 +433,7 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="http"]');
   if (a) see([a.href]);
   const s = e.target.closest('[data-step]');
-  if (s) return step(s.closest('li.row').querySelector('.row-btn'), Number(s.dataset.step));
+  if (s) { if (!step(s.closest('li.row').querySelector('.row-btn'), Number(s.dataset.step))) { const t = s.textContent; s.textContent = Number(s.dataset.step) > 0 ? '마지막 기사예요' : '첫 기사예요'; setTimeout(() => { s.textContent = t; }, 1800); } return; }
   if (e.target.closest('#foldall')) {
     const bs = [...document.querySelectorAll('#view .sec-toggle')], shut = bs.some((x) => x.getAttribute('aria-expanded') === 'true');
     bs.forEach((x) => setOpen(x, !shut));
