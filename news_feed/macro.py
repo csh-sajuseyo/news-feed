@@ -44,8 +44,11 @@ FRED_SERIES: tuple[tuple[str, str, str, str, str, str], ...] = (
     ("nasdaq", "NASDAQCOM", "나스닥 종합지수", "나스닥", "", "종가"),
     ("wti", "DCOILWTICO", "WTI 유가(현물)", "WTI", "$", "기준"),
 )
-CRYPTO = (("btc", "BTCUSDT", "BTC"), ("xlm", "XLMUSDT", "XLM"))
-ORDER = ("btc", "xlm", "usd_broad", "us10y", "sp500", "nasdaq", "wti", "usdkrw")
+CRYPTO = (("btc", "BTCUSDT", "BTC"), ("eth", "ETHUSDT", "ETH"), ("xlm", "XLMUSDT", "XLM"))
+ORDER = ("btc", "eth", "xlm", "usd_broad", "us10y", "sp500", "nasdaq", "wti", "usdkrw", "jpykrw", "kospi", "kosdaq", "gold")
+# 무료 공개(열쇠 없음) 야후 차트: key, 기호, 이름, 짧은 이름, 단위
+YAHOO = (("kospi", "^KS11", "코스피", "코스피", ""), ("kosdaq", "^KQ11", "코스닥", "코스닥", ""),
+         ("gold", "GC=F", "금 선물(COMEX)", "금", "$"))
 
 
 def _num(v: str | None) -> float | None:
@@ -115,6 +118,34 @@ def ecb_usdkrw(f: Fetcher) -> dict | None:
         "source": "ECB", "url": "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"})
 
 
+def ecb_jpykrw(f: Fetcher) -> dict | None:
+    days = [(d, r["KRW"] / r["JPY"] * 100) for d, r in parse_ecb_hist(f.get(ECB_HIST_URL).content)
+            if "KRW" in r and "JPY" in r]
+    if not days:
+        return None
+    d, v = days[0]
+    return _with_change({
+        "name_ko": "원/엔 환율(100엔, ECB 기준환율 환산)", "label": f"원/100엔(ECB 환산, {_md(d)} 기준)",
+        "short_ko": "원/100엔", "unit": "원", "value": round(v, 2),
+        "prev": round(days[1][1], 2) if len(days) > 1 else None, "as_of": d,
+        "change_basis": "전 영업일 대비" if len(days) > 1 else None,
+        "source": "ECB", "url": "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"})
+
+
+def yahoo_last(f: Fetcher, key: str, sym: str, name: str, short: str, unit: str) -> dict | None:
+    r = f.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}", params={"range": "10d", "interval": "1d"}).json()
+    res = r["chart"]["result"][0]
+    obs = [(t, c) for t, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]) if c is not None]
+    if not obs:
+        return None
+    d = datetime.fromtimestamp(obs[-1][0] + res["meta"].get("gmtoffset", 0), timezone.utc).date().isoformat()
+    return _with_change({
+        "name_ko": name, "label": f"{name}({_md(d)} 종가)", "short_ko": short, "unit": unit,
+        "value": round(obs[-1][1], 2), "prev": obs[-2][1] if len(obs) >= 2 else None, "as_of": d,
+        "change_basis": "직전 종가 대비" if len(obs) >= 2 else None,
+        "source": "Yahoo", "url": f"https://finance.yahoo.com/quote/{sym}"})
+
+
 def binance_24h(f: Fetcher) -> dict[str, dict]:
     syms = json.dumps([s for _, s, _ in CRYPTO], separators=(",", ":"))
     last: Exception | None = None
@@ -174,6 +205,21 @@ def fetch_markets(f: Fetcher, *_ignored) -> tuple[dict[str, Any], dict[str, str]
         status["usdkrw"] = f"ok:{q['source']}"
     else:
         status["usdkrw"] = "error:" + (", ".join(errs) or "no data")
+    for spec in YAHOO:
+        try:
+            q = yahoo_last(f, *spec)
+            if q:
+                out[spec[0]] = q
+            status[spec[0]] = "ok:Yahoo" if q else "error:no data"
+        except Exception as exc:
+            status[spec[0]] = f"error:yahoo {type(exc).__name__}"
+    try:
+        q = ecb_jpykrw(f)
+        if q:
+            out["jpykrw"] = q
+        status["jpykrw"] = "ok:ECB" if q else "error:no data"
+    except Exception as exc:
+        status["jpykrw"] = f"error:ecb {type(exc).__name__}"
     return {k: out[k] for k in ORDER if k in out}, status
 
 

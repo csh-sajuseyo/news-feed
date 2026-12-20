@@ -125,7 +125,7 @@ class FakeHttp:
 def test_markets_real_names_dates_and_crypto():
     f = FakeHttp()
     m, st = fetch_markets(f)
-    assert "gold" not in m and "gold" not in st  # no free gold series -> removed
+    assert "gold" not in m and st["gold"].startswith("error")  # 가짜 통신에는 야후가 없다 -> 실패로만 기록
     assert st["btc"] == "ok:Binance" and m["btc"]["value"] == 95120.5 and m["btc"]["change_pct"] == -1.23
     assert m["xlm"]["change_basis"] == "24시간 변화"
     assert st["nasdaq"] == "ok:FRED" and m["nasdaq"]["label"] == "나스닥 종합지수(11/14 종가)"

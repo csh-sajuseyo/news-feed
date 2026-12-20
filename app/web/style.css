@@ -112,3 +112,9 @@ footer .t-meta { margin-top: var(--s2); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 
 .row .explain { margin: 0 0 var(--s2); white-space: pre-line; font-size: var(--fs-meta); }
+
+/* 숫자 색(한국식): 오름 빨강·내림 파랑·그대로 회색 */
+.chg.up { color: #D6342C; } .chg.down { color: #1F5FD1; } .chg.flat { color: var(--sub); }
+[data-theme="dark"] .chg.up { color: #FF6B64; } [data-theme="dark"] .chg.down { color: #6FA2FF; }
+/* 번역 대기 제목: 작은 회색 */
+.row.untr .row-title { font-size: var(--fs-meta); color: var(--sub); font-weight: 400; }

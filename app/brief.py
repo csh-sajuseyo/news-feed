@@ -585,6 +585,11 @@ def translate(data: Path | None = None, events: Path | None = None, now: datetim
         if re.search("[가-힣]", ko) and 2 <= len(ko) <= 80:
             have[k] = ko
             n += 1
+    try:     # 못 옮긴 건수를 run_log에 남김(조용한 실패 방지)
+        with (data.parent / "run_log.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": iso(now or datetime.now(timezone.utc)), "translate": {"todo": len(ids), "done": n, "failed": len(ids) - n, "why": why}}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
     if n:
         have = dict(list(have.items())[-3000:])
         f = data / "ko_titles.json"
