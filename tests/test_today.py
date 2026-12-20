@@ -19,7 +19,8 @@ class Today(unittest.TestCase):
             (d / "markets.json").write_text(json.dumps({"items": {"btc": {"value": 1, "short_ko": "BTC"}, "wti": {"value": None}}}), encoding="utf-8")
             v = today_view(d, now)
             self.assertEqual([e["date_kst"] for e in v["events"]], ["2026-12-15", "2026-12-22"])
-            self.assertEqual([n["short_ko"] for n in v["nums"]], ["BTC"])
+            self.assertEqual([n["short_ko"] for n in v["nums"] if n["value"] is not None], ["BTC"])   # 못 받은 값은 「-」 자리로 남음
+            self.assertTrue(all(n["value"] is None for n in v["nums"] if n["short_ko"] != "BTC"))
 
     def test_week_change(self):
         now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc)

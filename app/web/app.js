@@ -1,6 +1,6 @@
 'use strict';
-// 한숨에 — 세 가지 핵심 소식 → 지난 판과 달라진 것 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v22';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+// 한숨에 — 세 가지 핵심 소식 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
+const VER = 'v23';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -159,9 +159,10 @@ function row(title, links, more, mark) {
   const urls = urlsOf(links);
   const state = mark === '이미 봄' ? 'read' : mark === '새' ? 'new' : null;
   const meta = el('span', { class: 'row-meta' },
+    !ko(title) ? el('span', { text: '(번역 대기)' }) : null, !ko(title) && mark ? ' · ' : null,
     mark === '새' ? el('span', { class: 'read-mark' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), '새') : mark ? el('span', { text: mark }) : null,
     mark ? ' · ' : null, srcText(links));
-  const li = el('li', { class: 'row', 'data-read': state, 'data-urls': urls.join(' ') });
+  const li = el('li', { class: ko(title) ? 'row' : 'row untr', 'data-read': state, 'data-urls': urls.join(' ') });
   if (!more && links.length <= 1) {
     li.append(el('a', { class: 'row-link', href: safe(links[0] && links[0].url), target: '_blank', rel: 'noopener' }, el('span', { class: 'row-title', text: title }), meta), laterBtn(title, links));
     return li;
@@ -184,12 +185,13 @@ function prevOf(b) {          // 이 판 바로 앞에 만든 판
 }
 const kindName = (k) => (KINDS.find(([x]) => x === k) || [k, k])[1];
 
+const ko = (t) => /[가-힣]/.test(t || '');   // 번역 안 된 영어 제목은 핵심 소식에 올리지 않는다
 // 세 가지 핵심 소식: 검사에서 빠졌거나 top3가 없던 판은 분야 줄(같은 기사 제외)로 셋을 채운다
 function pickTop(b) {
-  const items = (b.top3 || []).filter((it) => !muted(it.title, it.body)).slice(0, 3), used = new Set(items.flatMap((it) => urlsOf(it.links)));
+  const items = (b.top3 || []).filter((it) => ko(it.title) && !muted(it.title, it.body)).slice(0, 3), used = new Set(items.flatMap((it) => urlsOf(it.links)));
   for (const s of b.sections) {
     if (items.length >= 3) break;
-    const l = s.lines.find((x) => !muted(x.t, x.s) && !urlsOf(x.links).some((u) => used.has(u)));
+    const l = s.lines.find((x) => ko(x.t) && !muted(x.t, x.s) && !urlsOf(x.links).some((u) => used.has(u)));
     if (!l) continue;
     items.push({ title: l.t, body: l.s, links: l.links });
     urlsOf(l.links).forEach((u) => used.add(u));
@@ -238,36 +240,27 @@ function showTop() {
     el('h2', { class: 'hero-sub', text: `핵심 소식 ${items.length}가지` }), speakBtn(items, b.one_line), ol));
   const card = todayCard(TODAY);
   if (card) top.append(card);
-  // 지난 판과 달라진 것: 지난 판에 없던 기사로 만든 줄
-  const p = prevOf(b);
-  if (p) {
-    const before = new Set(p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))));
-    const fresh = b.sections.flatMap((s) => s.lines.filter((l) => !urlsOf(l.links).some((u) => before.has(u))).map((l) => ({ ...l, tab: s.name })));
-    top.append(el('section', { class: 'section changes' },
-      head('지난 판과 달라진 것', `${kindName(p.kind)} 판 ${hm(p.made_at)}과 비교`),
-      fresh.length ? el('ul', { class: 'rows' }, ...fresh.slice(0, 5).map((l) => el('li', { class: 'row' },
-        el('a', { class: 'row-link', href: safe(l.links[0] && l.links[0].url), target: '_blank', rel: 'noopener' },
-          el('span', { class: 'row-title', text: l.t }), el('span', { class: 'row-meta' }, el('span', { class: 'read-mark', text: '새' }), ` · ${l.tab} · ${srcText(l.links)}`)))))
-        : el('p', { class: 't-meta', text: '새 소식이 없어요. 지난 판과 같은 소식이에요.' }),
-      fresh.length > 5 ? el('p', { class: 't-meta more-note', text: `새 소식 ${fresh.length - 5}개 더 — 아래 분야 목록에 「새」로 표시` }) : null));
-  }
   top.querySelectorAll('[data-urls]').forEach((e) => watch.observe(e));
 }
 
 // 오늘 숫자와 7일 일정 — 못 받으면 카드 없이 지나간다
 const fmt = (v) => v.toLocaleString('ko-KR', { maximumFractionDigits: v >= 1000 ? 0 : 2 });
 const monthDay = (s) => String(s).slice(5, 10).replace('-', '/');
+// 한국식: 오르면 빨강·내리면 파랑·그대로면 회색(▲▼ 함께)
 function todayCard(t) {
   if (!t || (!t.nums.length && !t.events.length)) return null;
   return el('section', { class: 'section today' },
     head('오늘 숫자와 일정'),
     t.nums.length ? el('ul', { class: 'nums' }, ...t.nums.map((n) => {
-      const c = n.unit === '%' ? n.change_pp : n.change_pct;
+      const pp = n.unit === '%', c = pp ? n.change_pp : n.change_pct, has = typeof n.value === 'number';
+      const dir = typeof c !== 'number' ? 'flat' : c > 0 ? 'up' : c < 0 ? 'down' : 'flat';
+      const sign = dir === 'up' ? '▲' : dir === 'down' ? '▼' : '–';
+      const abs = typeof n.change_abs === 'number' ? `${fmt(Math.abs(n.change_abs))}${pp ? '%p' : ''} ` : '';
+      const wk = KIND === 'weekly' && typeof n.week_chg === 'number' ? el('span', { class: `t-meta chg ${n.week_chg > 0 ? 'up' : n.week_chg < 0 ? 'down' : 'flat'}`, text: `한 주 전보다 ${n.week_chg > 0 ? '▲' : n.week_chg < 0 ? '▼' : '–'} ${Math.abs(n.week_chg)}${pp ? '%p' : '%'}` }) : null;
       return el('li', {}, el('a', { href: safe(n.url), target: '_blank', rel: 'noopener' },
-        el('span', { class: 't-meta', text: `${n.short_ko} · ${monthDay(n.as_of)}` }),
-        el('strong', { text: n.unit === '$' ? `$${fmt(n.value)}` : `${fmt(n.value)}${n.unit}` }),
-        typeof c === 'number' ? el('span', { class: 't-meta', text: `${c > 0 ? '▲' : c < 0 ? '▼' : '–'} ${Math.abs(c)}${n.unit === '%' ? '%p' : '%'}` }) : null,
-        KIND === 'weekly' && typeof n.week_chg === 'number' ? el('span', { class: 't-meta', text: `한 주 전보다 ${n.week_chg > 0 ? '▲' : n.week_chg < 0 ? '▼' : '–'} ${Math.abs(n.week_chg)}${n.unit === '%' ? '%p' : '%'}` }) : null));
+        el('span', { class: 't-meta', text: `${n.short_ko} · ${n.as_of ? monthDay(n.as_of) + ' 기준' : '기준일 -'}` }),
+        el('strong', { text: has ? (n.unit === '$' ? `$${fmt(n.value)}` : `${fmt(n.value)}${n.unit}`) : '-' }),
+        has && typeof c === 'number' ? el('span', { class: `t-meta chg ${dir}`, text: pp ? `${sign} ${abs}` : `${sign} ${abs}(${c > 0 ? '+' : ''}${c}%)` }) : null, wk));
     })) : null,
     t.events.length ? el('ul', { class: 'events' }, ...t.events.map((e) => el('li', {},
       el('a', { href: safe(e.url), target: '_blank', rel: 'noopener' },
@@ -285,7 +278,7 @@ function showBrief() {
   const before = new Set(p ? p.sections.flatMap((s) => s.lines.flatMap((l) => urlsOf(l.links))) : []);
   const mark = (links) => { const u = urlsOf(links); return seenBefore(u) ? '이미 봄' : p && !u.some((x) => before.has(x)) ? '새' : ''; };
   const mine = (l) => hasWord(WORDS.f, l.t, l.s);
-  v.replaceChildren(foldbar(), laterSection(), ...b.sections.map((s) => {
+  v.replaceChildren(foldbar(), ...[laterSection()].filter(Boolean), ...b.sections.map((s) => {
     const all = s.lines.filter((l) => !muted(l.t, l.s)), hid = s.lines.length - all.length;
     const lines = [...all.filter(mine), ...all.filter((l) => !mine(l))];   // 따라가는 낱말이 든 줄을 위로
     return fold(s.name, `${lines.length}건${hid ? ` · ${hid}개 뺌` : ''}`,

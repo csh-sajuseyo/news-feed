@@ -85,6 +85,10 @@ def week_ago(data: Path, now: datetime | None = None) -> dict:
     return best
 
 
+NUMS = (("usdkrw", "원/달러"), ("jpykrw", "원/100엔"), ("kospi", "코스피"), ("kosdaq", "코스닥"), ("nasdaq", "나스닥"),
+        ("sp500", "S&P500"), ("us10y", "미10년"), ("wti", "WTI"), ("gold", "금"), ("btc", "BTC"), ("eth", "ETH"))
+
+
 def today_view(data: Path | None = None, now: datetime | None = None) -> dict:
     """수집기가 적어 둔 시장 숫자와 7일 안 일정(KST). 파일이 없거나 깨지면 그 칸만 비운다."""
     data = data or config.ROOT / "data"
@@ -101,16 +105,21 @@ def today_view(data: Path | None = None, now: datetime | None = None) -> dict:
     items = read("markets.json").get("items") or {}
     old = week_ago(data, now)
     nums = []
-    for key in ("usdkrw", "btc", "us10y", "wti"):
+    for key, short in NUMS:
         it = items.get(key) or {}
-        if not isinstance(it.get("value"), (int, float)):
+        if not isinstance(it.get("value"), (int, float)):   # 못 받은 값: 빈칸 대신 「-」(화면)와 마지막 갱신일
+            nums.append({"short_ko": short, "value": None, "as_of": (read("markets.json").get("updated_at") or "")[:10] or None})
             continue
         n = {k: it.get(k) for k in ("short_ko", "value", "unit", "change_pct", "change_pp", "as_of", "url")}
+        if isinstance(it.get("prev"), (int, float)):
+            n["change_abs"] = round(it["value"] - it["prev"], 2)
         w = old.get(key)
         if isinstance(w, (int, float)) and w:
             n["week_ago"] = w
             n["week_chg"] = round(it["value"] - w, 2) if it.get("unit") == "%" else round((it["value"] / w - 1) * 100, 1)
         nums.append(n)
+    if not any(isinstance(n.get("value"), (int, float)) for n in nums):   # 하나도 못 받았으면 카드 없이
+        nums = []
     events = sorted((e for e in read("calendar.json").get("events") or [] if first <= str(e.get("date_kst")) <= last),
                     key=lambda e: str(e.get("at_utc")))
     return {"nums": nums, "events": [{k: e.get(k) for k in ("date_kst", "time_kst", "name_ko", "url")} for e in events[:4]]}
