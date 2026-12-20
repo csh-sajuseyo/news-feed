@@ -289,7 +289,7 @@ def test_server_routes(tmp_path, monkeypatch):
         with get("/manifest.webmanifest") as r:
             assert json.loads(r.read())["name"] == config.APP_NAME
         with get("/") as r:
-            assert "Content-Security-Policy" in r.headers and b"app.js" in r.read()
+            assert "Content-Security-Policy" in r.headers and b"/a-" + config.VER.encode() + b".js" in r.read()
         with get("/api/meta") as r:
             assert json.loads(r.read())["ver"] == config.VER
         with get("/api/tab?t=ai") as r:

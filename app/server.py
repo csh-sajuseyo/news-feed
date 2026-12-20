@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import os
 import sys
@@ -25,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # 저장소 �
 
 from app import brief, config, gather, push  # noqa: E402
 
+IMMUTABLE = "public, max-age=31536000, immutable"
 APP = "hansume-news"         # /health 가 돌려주는 이름 — 포트에 떠 있는 것이 진짜 이 서버인지 볼 때
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"), "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -149,9 +152,20 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def out(self, code: int, body: bytes, ctype="application/json; charset=utf-8", cache="no-store"):
+        gz = len(body) > 1024 and not ctype.startswith(("image/", "font/")) and "gzip" in self.headers.get("Accept-Encoding", "")
+        if gz:
+            body = gzip.compress(body, 6, mtime=0)
+        tag = '"%s"' % hashlib.md5(body).hexdigest()[:16] if code == 200 and "immutable" not in cache and "no-store" not in cache else None
+        if tag and self.headers.get("If-None-Match") == tag:
+            code, body = 304, b""
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        if tag:
+            self.send_header("ETag", tag)
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -167,10 +181,27 @@ class H(BaseHTTPRequestHandler):
         u = urlsplit(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = "/" if u.path == "/index.html" else u.path
+        if p in (f"/a-{config.VER}.css", f"/a-{config.VER}.js"):   # 판 번호가 붙은 묶음 파일: 영원히 저장(요청 수 줄이기)
+            names = ("tokens.css", "parts.css", "style.css") if p.endswith(".css") else ("app.js",)
+            body = b"\n".join((config.WEB / n).read_bytes() for n in names)
+            return self.out(200, body, "text/css; charset=utf-8" if p.endswith(".css") else "text/javascript; charset=utf-8", IMMUTABLE)
         if p in STATIC:
             name, ctype = STATIC[p]
             f = config.WEB / name
-            return self.out(200, f.read_bytes(), ctype, "max-age=31536000" if name.endswith(".woff2") else "no-cache") if f.exists() else self.js({"error": "없음"}, 404)
+            if not f.exists():
+                return self.js({"error": "없음"}, 404)
+            body = f.read_bytes()
+            if name == "index.html":
+                body = body.replace(b"{VER}", config.VER.encode())
+            return self.out(200, body, ctype, IMMUTABLE if name.endswith(".woff2") else "no-cache")
+        if p == "/api/home":   # 첫 화면 자료 한 번에(요청 3개 → 1개)
+            try:
+                today = today_view()
+            except Exception as e:   # 오늘 카드가 깨져도 첫 화면은 뜬다(이전엔 따로 받아 실패하면 null)
+                log(f"today 실패: {type(e).__name__}: {e}")
+                today = None
+            return self.out(200, json.dumps({"meta": meta(), "briefs": brief.latest(), "today": today}, ensure_ascii=False).encode(),
+                            cache="no-cache")
         if p == "/manifest.webmanifest":
             return self.out(200, json.dumps(manifest(), ensure_ascii=False).encode(), "application/manifest+json", "no-cache")
         if p == "/api/meta":

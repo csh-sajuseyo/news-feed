@@ -1,6 +1,6 @@
 'use strict';
 // 한숨에 — 세 가지 핵심 소식 → 분야 탭(위에 붙음) → 목록 줄 → 끝 지점. 디자인 시스템 v1.2(data-app="숨").
-const VER = 'v23';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
+const VER = 'v24';            // app/config.py VER 와 sw.js SHELL 과 같이 올린다
 const KINDS = [['morning', '아침'], ['evening', '저녁'], ['weekly', '주간']];
 const NEXT = { morning: '저녁 판 18:30', evening: '내일 아침 판 07:00', weekly: '' };
 const $ = (s) => document.querySelector(s);
@@ -404,14 +404,14 @@ async function pushState() {
 
 async function start() {
   try {
-    [META, BRIEFS] = await Promise.all([get('/api/meta'), get('/api/briefs').then((r) => r.briefs)]);
+    const h = await get('/api/home');
+    META = h.meta; BRIEFS = h.briefs; TODAY = h.today;
   } catch {
     $('#top').replaceChildren(offline(start));
     $('#view').replaceChildren();
     return;
   }
   stale();
-  TODAY = await get('/api/today').catch(() => null);
   document.title = META.name;
   $('#appname').textContent = META.name;
   $('#tabs').replaceChildren(el('button', { class: 'tab', role: 'tab', type: 'button', 'data-k': 'brief', text: '브리핑', on: () => { history.replaceState(null, '', location.pathname + location.search); route(); } }),
