@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import dotenv_values
+from urllib.parse import urlparse
 
 from .brief import RESERVE_PER_BRIEF, Briefer, slot_due
 
@@ -53,12 +55,23 @@ def rule_coins(title: str) -> list[str]:
     return sorted({a or b for a, b in TICKER.findall(title or "")})
 
 
+ENV_OVERRIDES = ("NEWS_FEED_AI", "NEWS_AI_PLUS", "NEWS_FEED_MODEL", "NEWS_FEED_BRIEF_MODEL",
+                 "NEWS_FEED_WEEKLY_MODEL", "NEWS_FEED_LOCAL_URL")  # only these may come from the process environment
+
+
 def load_config(env_path: Path = ROOT / ".env") -> dict:
-    """Settings come only from .env — process environment variables are ignored on purpose."""
+    """Settings come from .env; only ENV_OVERRIDES may be overridden by the process environment
+    (ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL from the shell are ignored on purpose)."""
     env = {k: v for k, v in dotenv_values(env_path).items() if v is not None}
+    env.update({k: os.environ[k] for k in ENV_OVERRIDES if os.environ.get(k)})
+    api_key, base_url = env.get("ANTHROPIC_API_KEY", "").strip(), env.get("ANTHROPIC_BASE_URL") or None
+    local = (urlparse(env.get("NEWS_FEED_LOCAL_URL", "")).hostname or "") in ("127.0.0.1", "localhost")
+    if local:  # local model: the .env key is never sent to that address
+        api_key, base_url = "local", env["NEWS_FEED_LOCAL_URL"].strip().rstrip("/")
     return {
-        "api_key": env.get("ANTHROPIC_API_KEY", "").strip(),
-        "base_url": env.get("ANTHROPIC_BASE_URL") or None,
+        "local": local,
+        "api_key": api_key,
+        "base_url": base_url,
         "model": env.get("NEWS_FEED_MODEL", "claude-haiku-5-5"),
         "brief_model": env.get("NEWS_FEED_BRIEF_MODEL", "claude-sonnet-5-5"),
         # Claude calls of any kind (classification, summaries, briefings, weekly). Default off (2026-12-12):
@@ -119,7 +132,7 @@ class Collector:
         self.ai = cfg.get("ai", True)
         key = cfg["api_key"] if self.ai else ""
         if classifier is None and key:
-            classifier = Classifier(key, cfg["model"], self.budget, cfg["base_url"])
+            classifier = Classifier(key, cfg["model"], self.budget, cfg["base_url"], local=cfg.get("local", False))
         if not self.ai:  # NEWS_FEED_AI=off: no Claude call at all
             classifier = briefer = summarizer = weekly = None
         elif not self.ai_plus:  # NEWS_AI_PLUS=off: classification + the cheap Haiku briefing (no summaries/weekly)
@@ -152,6 +165,7 @@ class Collector:
         self._next_calendar = 0.0
         self._brief_tries: dict[str, list[float]] = {}
         self._relabel_tried: set[str] = set()
+        self._relabel_fails: dict[str, int] = {}
         if not self.ai:
             log.info("NEWS_FEED_AI is off — collecting only (no Claude calls)")
         elif self.classifier is None:
@@ -206,6 +220,7 @@ class Collector:
         since = (now - timedelta(hours=RELABEL_WINDOW_H)).isoformat()
         todo = [r for r in load_events(self.data_dir, 3000)
                 if not r.get("classified") and r.get("id") not in self._relabel_tried
+                and self._relabel_fails.get(r.get("id"), 0) < 2
                 and (r.get("published_at") or r.get("collected_at") or "") >= since]
         todo = sorted(todo[::-1], key=lambda r: rule_tag(r.get("title") or "") == "NONE")[:RELABEL_PER_POLL]  # 중요한 말 먼저, 그다음 최신
         if not todo:
@@ -219,8 +234,12 @@ class Collector:
         ai, cost, stop = self.classifier.classify(items)
         if stop and "daily cap" in stop:
             return f"stopped: {stop[:120]}"  # budget: try these again later
-        self._relabel_tried.update(r["id"] for r in todo)
         labels = {by_new_id.get(k, k): v for k, v in ai.items()}
+        for r in todo:  # failed ones are not marked as tried (retried, at most twice more)
+            if r["id"] in labels:
+                self._relabel_tried.add(r["id"])
+            else:
+                self._relabel_fails[r["id"]] = self._relabel_fails.get(r["id"], 0) + 1
         append_labels(self.data_dir, labels, self.cfg["model"], now.isoformat(timespec="seconds"))
         return f"{len(labels)}/{len(todo)} ${cost:.4f}" + (f" ({stop[:80]})" if stop else "")
 

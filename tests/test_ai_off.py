@@ -87,3 +87,46 @@ def test_meta_passes_stall_message(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ROOT", tmp_path)
     m = server.meta()
     assert m["ai_stalled"] is True and m["ai_message"] == "브리핑 멈춤"
+
+
+def test_env_overrides_and_local_only(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text("ANTHROPIC_API_KEY=real-key\n", encoding="utf-8")
+    monkeypatch.setenv("NEWS_FEED_AI", "on")
+    monkeypatch.setenv("NEWS_FEED_MODEL", "m1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "shell-key")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example")
+    monkeypatch.setenv("NEWS_FEED_LOCAL_URL", "http://evil.example:11434")
+    c = load_config(env)
+    assert c["ai"] is True and c["model"] == "m1"
+    assert c["api_key"] == "real-key" and c["base_url"] is None and c["local"] is False
+    monkeypatch.setenv("NEWS_FEED_LOCAL_URL", "http://127.0.0.1:11434/")
+    c = load_config(env)
+    assert c["local"] is True and c["api_key"] == "local" and c["base_url"] == "http://127.0.0.1:11434"
+
+
+def test_local_classifier_one_batch_and_id_check(tmp_path, monkeypatch):
+    import json as _j
+    from types import SimpleNamespace
+    from news_feed import classifier as C
+    from news_feed.budget import DailyBudget
+    from tests.test_news_feed import items
+    its = items(10)
+    ev = lambda i: {"id": i, "coins": [], "event_type": "other", "direction": "neutral", "importance": 2,
+                    "summary_ko": "a", "why": "", "crypto_impact": ""}
+    calls = []
+
+    def fake_post(url, payload):
+        calls.append(url)
+        ids = [_j.loads(l)["id"] for l in payload["messages"][1]["content"].splitlines()[1:] if l.startswith("{\"id")]
+        good = len(calls) == 1
+        out = [ev(i) for i in ids] if good else [ev("wrong")]
+        return {"message": {"content": _j.dumps({"events": out})}, "done_reason": "stop",
+                "prompt_eval_count": 10, "eval_count": 5}
+    monkeypatch.setattr(C, "_post_json", fake_post)
+    clf = C.Classifier("local", "qwen3.6:35b-a3b", DailyBudget(tmp_path / "l.json", 2.0, "qwen3.6:35b-a3b"),
+                       "http://127.0.0.1:11434", local=True)
+    got, _, stop = clf.classify(its)
+    assert len(calls) == 1 and calls[0].endswith("/api/chat") and len(got) == 8 and stop is None
+    got, _, stop = clf.classify(its)  # wrong ids -> nothing accepted
+    assert got == {} and "ids do not match" in stop
