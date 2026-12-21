@@ -168,3 +168,11 @@ def test_local_relabel_picks_only_what_it_sends(tmp_path):
     c.cfg = {"model": "m"}
     c.relabel(now)
     assert seen == [4] and len(c._relabel_fails) == 4  # only the 4 really sent are counted as failed
+
+
+def test_local_never_builds_a_briefer(tmp_path):
+    cfg = {"local": True, "api_key": "local", "base_url": "http://127.0.0.1:9", "model": "qwen3.6:35b-a3b", "cap": 1.0,
+           "ai": True, "ai_plus": False, "brief_times": ["08:20"], "shared_dir": ""}  # same switches as START_HIDDEN.ps1
+    col = Collector(cfg, data_dir=tmp_path, fetcher=FakeFetcher([]), macro=False)
+    assert col.classifier is not None and col.briefer is None
+    assert Collector({**cfg, "ai_plus": True}, data_dir=tmp_path, fetcher=FakeFetcher([]), macro=False).briefer is None

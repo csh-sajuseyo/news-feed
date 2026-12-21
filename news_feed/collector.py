@@ -134,7 +134,7 @@ class Collector:
         if classifier is None and key:
             classifier = Classifier(key, cfg["model"], self.budget, cfg["base_url"], local=cfg.get("local", False))
         if cfg.get("local"):  # local model: no briefing (the old endpoint ignores the answer shape and can hang 180 s x3)
-            briefer = None
+            briefer, self.brief_times = None, []  # no slots, or the branches below build it again
         if not self.ai:  # NEWS_FEED_AI=off: no Claude call at all
             classifier = briefer = summarizer = weekly = None
         elif not self.ai_plus:  # NEWS_AI_PLUS=off: classification + the cheap Haiku briefing (no summaries/weekly)
