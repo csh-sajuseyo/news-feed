@@ -133,6 +133,8 @@ class Collector:
         key = cfg["api_key"] if self.ai else ""
         if classifier is None and key:
             classifier = Classifier(key, cfg["model"], self.budget, cfg["base_url"], local=cfg.get("local", False))
+        if cfg.get("local"):  # local model: no briefing (the old endpoint ignores the answer shape and can hang 180 s x3)
+            briefer = None
         if not self.ai:  # NEWS_FEED_AI=off: no Claude call at all
             classifier = briefer = summarizer = weekly = None
         elif not self.ai_plus:  # NEWS_AI_PLUS=off: classification + the cheap Haiku briefing (no summaries/weekly)
@@ -222,7 +224,7 @@ class Collector:
                 if not r.get("classified") and r.get("id") not in self._relabel_tried
                 and self._relabel_fails.get(r.get("id"), 0) < 2
                 and (r.get("published_at") or r.get("collected_at") or "") >= since]
-        todo = sorted(todo[::-1], key=lambda r: rule_tag(r.get("title") or "") == "NONE")[:RELABEL_PER_POLL]  # 중요한 말 먼저, 그다음 최신
+        todo = sorted(todo[::-1], key=lambda r: rule_tag(r.get("title") or "") == "NONE")[:min(RELABEL_PER_POLL, self.classifier.per_call)]  # 중요한 말 먼저, 그다음 최신
         if not todo:
             return None
         items = [RawItem(source=r.get("source") or "", kind=r.get("source_kind") or "rss", title=r.get("title") or "",

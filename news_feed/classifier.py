@@ -128,8 +128,9 @@ class BudgetExceeded(Exception):
     pass
 
 
-LOCAL_NUM_CTX = 49152  # must equal the context the local Ollama model is already loaded with (else it reloads)
-LOCAL_TIMEOUT = 60.0
+LOCAL_NUM_CTX = 49152  # only when no model is loaded yet; otherwise the loaded context is reused (a different one reloads the model)
+LOCAL_TIMEOUT = 90.0
+LOCAL_BATCH = 4  # 8 items took 68 s while other windows shared the GPU
 LOCAL_EXAMPLE = ('\nReply with JSON exactly shaped like {"events":[{"id":"<the same id>","coins":[],"event_type":"other",'
                  '"direction":"neutral","importance":2,"summary_ko":"...","why":"...","crypto_impact":"..."}]}'
                  ' with one entry per input id.')
@@ -141,11 +142,25 @@ def _post_json(url: str, payload: dict) -> dict:
         return json.loads(r.read().decode("utf-8"))
 
 
+def _loaded_ctx(base_url: str) -> int:
+    """Context length of the model Ollama already holds (/api/ps); the default only if none is up."""
+    try:
+        with urllib.request.urlopen(f"{base_url}/api/ps", timeout=5) as r:
+            for m in json.loads(r.read().decode("utf-8")).get("models", []):
+                if m.get("context_length"):
+                    return int(m["context_length"])
+    except (OSError, ValueError):
+        pass
+    return LOCAL_NUM_CTX
+
+
 class Classifier:
     def __init__(self, api_key: str, model: str, budget: DailyBudget, base_url: str | None = None,
                  reserve: float = 0.0, local: bool = False) -> None:
         # base_url is passed explicitly so a stray ANTHROPIC_BASE_URL in the shell is never used.
         self.local = local  # local Ollama: native /api/chat, no retry, one batch per call
+        self.batch = LOCAL_BATCH if local else BATCH_SIZE
+        self.per_call = LOCAL_BATCH if local else 10**6  # items one classify() call really sends
         self.base_url = (base_url or "").rstrip("/")
         self.client = anthropic.Anthropic(api_key=api_key, base_url=base_url or "https://api.anthropic.com",
                                           max_retries=0 if local else 2, timeout=60.0)
@@ -165,7 +180,7 @@ class Classifier:
         if self.local:
             body = _post_json(f"{self.base_url}/api/chat", {
                 "model": self.model, "stream": False, "think": False, "format": SCHEMA,
-                "options": {"num_ctx": LOCAL_NUM_CTX, "num_predict": MAX_TOKENS, "temperature": 0},
+                "options": {"num_ctx": _loaded_ctx(self.base_url), "num_predict": MAX_TOKENS, "temperature": 0},
                 "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                              {"role": "user", "content": user + LOCAL_EXAMPLE}]})
             usage = SimpleNamespace(input_tokens=body.get("prompt_eval_count", 0),
@@ -209,9 +224,9 @@ class Classifier:
         results: dict[str, dict[str, Any]] = {}
         total = 0.0
         errors: list[str] = []
-        for i in range(0, len(items) if not self.local else min(len(items), BATCH_SIZE), BATCH_SIZE):
+        for i in range(0, min(len(items), self.per_call), self.batch):
             try:
-                got, cost = self._request(items[i:i + BATCH_SIZE])
+                got, cost = self._request(items[i:i + self.batch])
             except BudgetExceeded as exc:
                 errors.append(str(exc))
                 break

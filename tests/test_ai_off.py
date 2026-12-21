@@ -124,9 +124,47 @@ def test_local_classifier_one_batch_and_id_check(tmp_path, monkeypatch):
         return {"message": {"content": _j.dumps({"events": out})}, "done_reason": "stop",
                 "prompt_eval_count": 10, "eval_count": 5}
     monkeypatch.setattr(C, "_post_json", fake_post)
+    monkeypatch.setattr(C, "_loaded_ctx", lambda u: 32768)
     clf = C.Classifier("local", "qwen3.6:35b-a3b", DailyBudget(tmp_path / "l.json", 2.0, "qwen3.6:35b-a3b"),
                        "http://127.0.0.1:11434", local=True)
     got, _, stop = clf.classify(its)
-    assert len(calls) == 1 and calls[0].endswith("/api/chat") and len(got) == 8 and stop is None
+    assert len(calls) == 1 and calls[0].endswith("/api/chat") and len(got) == 4 and stop is None
     got, _, stop = clf.classify(its)  # wrong ids -> nothing accepted
     assert got == {} and "ids do not match" in stop
+
+
+def test_local_loaded_ctx_and_per_call(monkeypatch):
+    import io
+    import json as _j
+    from news_feed import classifier as C
+    mk = lambda body: (lambda u, timeout=0: io.BytesIO(_j.dumps(body).encode()))
+    monkeypatch.setattr(C.urllib.request, "urlopen", mk({"models": [{"context_length": 32768}]}))
+    assert C._loaded_ctx("http://x") == 32768
+    monkeypatch.setattr(C.urllib.request, "urlopen", mk({"models": []}))
+    assert C._loaded_ctx("http://x") == C.LOCAL_NUM_CTX == 49152
+    assert C.LOCAL_TIMEOUT == 90.0
+
+
+def test_local_relabel_picks_only_what_it_sends(tmp_path):
+    from datetime import datetime, timezone
+    from news_feed import collector as K
+    from news_feed.budget import DailyBudget
+    from news_feed import classifier as C
+    now = datetime.now(timezone.utc)
+    rows = [{"id": f"r{i}", "title": f"t{i}", "source": "s", "published_at": now.isoformat(), "classified": False}
+            for i in range(20)]
+    (tmp_path / "news_events.jsonl").write_text("\n".join(__import__("json").dumps(r) for r in rows), encoding="utf-8")
+    seen = []
+
+    class Fake:
+        reserve = 0.0
+        per_call = C.LOCAL_BATCH
+        def classify(self, items):
+            seen.append(len(items))
+            return {}, 0.0, "boom"
+    c = K.Collector.__new__(K.Collector)
+    c.classifier, c.data_dir, c._relabel_tried, c._relabel_fails = Fake(), tmp_path, set(), {}
+    c._reserve = lambda n: 0.0
+    c.cfg = {"model": "m"}
+    c.relabel(now)
+    assert seen == [4] and len(c._relabel_fails) == 4  # only the 4 really sent are counted as failed
