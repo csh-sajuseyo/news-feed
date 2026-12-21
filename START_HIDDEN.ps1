@@ -12,6 +12,10 @@ if (Test-Path $pidFile) {
 $pyw = Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe"
 if (-not (Test-Path $pyw)) { $pyw = "pythonw.exe" }
 New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot "data") | Out-Null
+# Local model (mesa Ollama). Not secret; the watchdog restarts through this file, so keep it here.
+$env:NEWS_FEED_AI = "on"; $env:NEWS_AI_PLUS = "off"
+$env:NEWS_FEED_MODEL = "qwen3.6:35b-a3b"; $env:NEWS_FEED_BRIEF_MODEL = "qwen3.6:35b-a3b"
+$env:NEWS_FEED_LOCAL_URL = "http://127.0.0.1:11434"
 $p = Start-Process -FilePath $pyw -ArgumentList @("run.py", "--log-file", "data\collector.log") `
      -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru
 Write-Host "started hidden collector PID $($p.Id); log: data\collector.log"

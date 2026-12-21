@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.request
+from types import SimpleNamespace
 from typing import Any
 
 import anthropic
@@ -126,12 +128,42 @@ class BudgetExceeded(Exception):
     pass
 
 
+LOCAL_NUM_CTX = 49152  # only when no model is loaded yet; otherwise the loaded context is reused (a different one reloads the model)
+LOCAL_TIMEOUT = 90.0
+LOCAL_BATCH = 4  # 8 items took 68 s while other windows shared the GPU
+LOCAL_EXAMPLE = ('\nReply with JSON exactly shaped like {"events":[{"id":"<the same id>","coins":[],"event_type":"other",'
+                 '"direction":"neutral","importance":2,"summary_ko":"...","why":"...","crypto_impact":"..."}]}'
+                 ' with one entry per input id.')
+
+
+def _post_json(url: str, payload: dict) -> dict:
+    req = urllib.request.Request(url, json.dumps(payload).encode("utf-8"), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=LOCAL_TIMEOUT) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _loaded_ctx(base_url: str) -> int:
+    """Context length of the model Ollama already holds (/api/ps); the default only if none is up."""
+    try:
+        with urllib.request.urlopen(f"{base_url}/api/ps", timeout=5) as r:
+            for m in json.loads(r.read().decode("utf-8")).get("models", []):
+                if m.get("context_length"):
+                    return int(m["context_length"])
+    except (OSError, ValueError):
+        pass
+    return LOCAL_NUM_CTX
+
+
 class Classifier:
     def __init__(self, api_key: str, model: str, budget: DailyBudget, base_url: str | None = None,
-                 reserve: float = 0.0) -> None:
+                 reserve: float = 0.0, local: bool = False) -> None:
         # base_url is passed explicitly so a stray ANTHROPIC_BASE_URL in the shell is never used.
+        self.local = local  # local Ollama: native /api/chat, no retry, one batch per call
+        self.batch = LOCAL_BATCH if local else BATCH_SIZE
+        self.per_call = LOCAL_BATCH if local else 10**6  # items one classify() call really sends
+        self.base_url = (base_url or "").rstrip("/")
         self.client = anthropic.Anthropic(api_key=api_key, base_url=base_url or "https://api.anthropic.com",
-                                          max_retries=2, timeout=60.0)
+                                          max_retries=0 if local else 2, timeout=60.0)
         self.model = model
         self.budget = budget
         self.reserve = reserve  # USD kept free for today's briefings
@@ -144,20 +176,37 @@ class Classifier:
         if not self.budget.allows(est_in, MAX_TOKENS, self.model, reserve=self.reserve):
             raise BudgetExceeded(f"daily cap ${self.budget.cap:.2f} reached (spent ${self.budget.spent():.4f}, "
                                  f"briefing reserve ${self.reserve:.2f})")
-        resp = self.client.messages.create(
-            model=self.model,
-            max_tokens=MAX_TOKENS,
-            thinking={"type": "disabled"},
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": "Items (one JSON object per line):\n" + "\n".join(lines)}],
-        )
-        cost = self.budget.record(resp.usage, self.model, "classify")
-        if resp.stop_reason != "end_turn":
-            raise RuntimeError(f"unexpected stop_reason={resp.stop_reason}")
-        text = next(b.text for b in resp.content if b.type == "text")
+        user = "Items (one JSON object per line):\n" + "\n".join(lines)
+        if self.local:
+            body = _post_json(f"{self.base_url}/api/chat", {
+                "model": self.model, "stream": False, "think": False, "format": SCHEMA,
+                "options": {"num_ctx": _loaded_ctx(self.base_url), "num_predict": MAX_TOKENS, "temperature": 0},
+                "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                             {"role": "user", "content": user + LOCAL_EXAMPLE}]})
+            usage = SimpleNamespace(input_tokens=body.get("prompt_eval_count", 0),
+                                    output_tokens=body.get("eval_count", 0))
+            cost = self.budget.record(usage, self.model, "classify")
+            if body.get("done_reason") not in (None, "stop"):
+                raise RuntimeError(f"unexpected done_reason={body.get('done_reason')}")
+            text = body["message"]["content"]
+        else:
+            resp = self.client.messages.create(
+                model=self.model,
+                max_tokens=MAX_TOKENS,
+                thinking={"type": "disabled"},
+                output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": user}],
+            )
+            cost = self.budget.record(resp.usage, self.model, "classify")
+            if resp.stop_reason != "end_turn":
+                raise RuntimeError(f"unexpected stop_reason={resp.stop_reason}")
+            text = next(b.text for b in resp.content if b.type == "text")
+        events = json.loads(text)["events"]
+        if self.local and {e.get("id") for e in events} != {it.id for it in batch}:
+            raise ValueError("local answer: ids do not match the batch")  # accept only a complete, matching answer
         out = {}
-        for ev in json.loads(text)["events"]:
+        for ev in events:
             ev["importance"] = max(1, min(5, int(ev["importance"])))
             ev["coins"] = sorted({c.strip().upper() for c in ev["coins"] if c.strip()})
             ev["why"] = (ev.get("why") or "").strip()
@@ -175,13 +224,13 @@ class Classifier:
         results: dict[str, dict[str, Any]] = {}
         total = 0.0
         errors: list[str] = []
-        for i in range(0, len(items), BATCH_SIZE):
+        for i in range(0, min(len(items), self.per_call), self.batch):
             try:
-                got, cost = self._request(items[i:i + BATCH_SIZE])
+                got, cost = self._request(items[i:i + self.batch])
             except BudgetExceeded as exc:
                 errors.append(str(exc))
                 break
-            except (anthropic.APIError, RuntimeError, ValueError, KeyError, StopIteration) as exc:
+            except (anthropic.APIError, OSError, RuntimeError, ValueError, KeyError, StopIteration) as exc:
                 errors.append(f"{type(exc).__name__}: {str(exc)[:160]}")
                 continue
             results.update(got)
