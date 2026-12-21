@@ -29,7 +29,7 @@ from app import brief, config, gather, push  # noqa: E402
 
 IMMUTABLE = "public, max-age=31536000, immutable"
 APP = "hansume-news"         # /health 가 돌려주는 이름 — 포트에 떠 있는 것이 진짜 이 서버인지 볼 때
-STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+STATIC = {"/": ("moved.html" if config.MOVED else "index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"), "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
           "/icon-192.png": ("icon-192.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png"),
           "/badge.png": ("badge.png", "image/png"),
@@ -181,6 +181,8 @@ class H(BaseHTTPRequestHandler):
         u = urlsplit(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = "/" if u.path == "/index.html" else u.path
+        if p == "/sw.js" and config.MOVED:              # 폰에 담아 둔 옛 화면을 걷는다
+            return self.out(200, (config.WEB / "sw_moved.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache")
         if p in (f"/a-{config.VER}.css", f"/a-{config.VER}.js"):   # 판 번호가 붙은 묶음 파일: 영원히 저장(요청 수 줄이기)
             names = ("tokens.css", "parts.css", "style.css") if p.endswith(".css") else ("app.js",)
             body = b"\n".join((config.WEB / n).read_bytes() for n in names)
@@ -367,6 +369,9 @@ def loop() -> None:
                     threading.Thread(target=run_brief, args=(kind,), daemon=True).start()
         except Exception as e:
             log(f"브리핑 시계 실패: {type(e).__name__}: {e}")
+        if config.MOVED:                                     # 아침 알림은 한톨에가 보낸다
+            time.sleep(60)
+            continue
         try:
             r = push.morning_push(brief.latest().get("morning"), datetime.now())
             if r.startswith("보냄"):

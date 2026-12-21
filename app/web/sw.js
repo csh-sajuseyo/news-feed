@@ -1,7 +1,7 @@
 'use strict';
 // 한숨에 — 화면 껍데기와 마지막 자료를 담아 둔다(밖에서 끊겨도 마지막 브리핑 읽기). 늘 새 것 먼저, 안 되면 담아 둔 것.
-const SHELL = 'hansume-v24', DATA = 'hansume-data';
-const FILES = ['/', '/a-v24.css', '/a-v24.js', '/PretendardGOVVariable.woff2', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/badge.png'];
+const SHELL = 'hansume-v25', DATA = 'hansume-data';
+const FILES = ['/', '/a-v25.css', '/a-v25.js', '/PretendardGOVVariable.woff2', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/badge.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== DATA).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('message', (e) => { if (e.data === 'skip') self.skipWaiting(); });

@@ -8,7 +8,7 @@ from news_feed.sources import Feed
 
 APP_NAME = "한숨에"            # 가칭 — 성현님이 바꾸면 이 줄만 고친다(화면 제목·홈 화면 이름·알림 모두 여기서 읽음)
 APP_SHORT = "한숨에"
-VER = "v24"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
+VER = "v25"                     # app/web/app.js 의 VER 와 같이 올린다(다르면 폰에 「새 판」 띠)
 PORT = 18774
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,7 +72,41 @@ APP_FEEDS: tuple[Feed, ...] = (
     Feed("SBS 국제", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=07", "world", 0.85, "ko", "kr", "지상파 방송"),
     Feed("조선일보 국제", "https://www.chosun.com/arc/outboundfeeds/rss/category/international/?outputType=xml", "world", 0.85, "ko", "kr", "종합지·보수"),
     Feed("파이낸셜뉴스 국제", "https://www.fnnews.com/rss/r20/fn_realnews_international.xml", "world", 0.8, "ko", "kr", "경제지"),
+    # 12-21 레이더로 넓힘(성현님 「다 빨아들이고」). 아래 새 분야(science·policy·society·design·opinion)는 한톨에 뉴스 탭이 쓴다.
+    # 넣기 전 robots.txt 확인: Claude 수집기를 막는 곳(Nature·MIT Tech Review·The Verge·TechCrunch·Guardian·Al Jazeera·France24·The Conversation·VoxEU·UN)은 뺌.
+    Feed("Phys.org", "https://phys.org/rss-feed/", "science", 0.85, country="us", lean="과학 전문지"),
+    Feed("ScienceDaily", "https://www.sciencedaily.com/rss/top/science.xml", "science", 0.8, country="us", lean="과학 전문지"),
+    Feed("Quanta", "https://www.quantamagazine.org/feed/", "science", 0.9, country="us", lean="과학 전문지"),
+    Feed("MIT News", "https://news.mit.edu/rss/feed", "science", 0.9, country="us", lean="연구기관"),
+    Feed("NASA", "https://www.nasa.gov/news-release/feed/", "science", 1.0, country="us", lean="정부기관"),
+    Feed("Our World in Data", "https://ourworldindata.org/atom.xml", "science", 0.95, country="uk", lean="연구기관"),
+    Feed("arXiv cs.AI", "https://rss.arxiv.org/rss/cs.AI", "ai", 0.7, country="us", lean="논문(심사 전)"),
+    Feed("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "ai", 0.85, country="us", lean="기술 매체"),
+    Feed("NVIDIA", "https://blogs.nvidia.com/feed/", "ai", 0.9, country="us", lean="기업 발표"),
+    Feed("Microsoft Research", "https://www.microsoft.com/en-us/research/feed/", "ai", 0.9, country="us", lean="기업 발표"),
+    Feed("Latent Space", "https://www.latent.space/feed", "ai", 0.8, country="us", lean="전문가 분석"),
+    Feed("Import AI", "https://importai.substack.com/feed", "ai", 0.8, country="us", lean="전문가 분석"),
+    Feed("BIS 연설", "https://www.bis.org/doclist/cbspeeches.rss", "econ", 0.95, country="int", lean="국제기구"),
+    Feed("한국경제 금융", "https://www.hankyung.com/feed/finance", "econ", 0.8, "ko", "kr", "경제지"),
+    Feed("DW", "https://rss.dw.com/rdf/rss-en-all", "world", 0.9, country="de", lean="공영방송"),
+    Feed("NPR", "https://feeds.npr.org/1001/rss.xml", "world", 0.9, country="us", lean="공영방송"),
+    Feed("EU 집행위", "https://ec.europa.eu/commission/presscorner/api/rss?language=en", "policy", 1.0, country="eu", lean="정부기관"),
+    Feed("WHO", "https://www.who.int/rss-feeds/news-english.xml", "policy", 1.0, country="int", lean="국제기구"),
+    Feed("미국 관보 AI", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bterm%5D=artificial+intelligence", "policy", 1.0, country="us", lean="정부기관"),
+    Feed("뉴시스 정치", "https://newsis.com/RSS/politics.xml", "policy", 0.8, "ko", "kr", "통신사"),
+    Feed("SBS 정치", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=01", "policy", 0.85, "ko", "kr", "지상파 방송"),
+    Feed("뉴시스 사회", "https://newsis.com/RSS/society.xml", "society", 0.8, "ko", "kr", "통신사"),
+    Feed("SBS 사회", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=03", "society", 0.85, "ko", "kr", "지상파 방송"),
+    Feed("한국경제 사회", "https://www.hankyung.com/feed/society", "society", 0.8, "ko", "kr", "경제지"),
+    Feed("오마이뉴스 사회", "https://rss.ohmynews.com/rss/society.xml", "society", 0.8, "ko", "kr", "인터넷 매체·진보"),
+    Feed("동아일보 사회", "https://rss.donga.com/national.xml", "society", 0.85, "ko", "kr", "종합지·보수"),
+    Feed("뉴시스 문화", "https://newsis.com/RSS/culture.xml", "design", 0.8, "ko", "kr", "통신사"),
+    Feed("Dezeen", "https://www.dezeen.com/feed/", "design", 0.85, country="uk", lean="디자인 전문지"),
+    Feed("Smashing Magazine", "https://www.smashingmagazine.com/feed/", "design", 0.85, country="de", lean="디자인 전문지"),
+    Feed("동아일보 사설", "https://rss.donga.com/editorials.xml", "opinion", 0.7, "ko", "kr", "의견·보수"),
+    Feed("한국경제 오피니언", "https://www.hankyung.com/feed/opinion", "opinion", 0.7, "ko", "kr", "의견·경제지"),
 )
+DAILY_MAX = 80                 # 한 출처가 하루에 쌓을 수 있는 줄(한 곳이 덮지 않게)
 WORLD_EVENT_SOURCES = ("Hankyung World", "Newsis World")   # 기존 수집기에서 🌏 로 보내는 출처
 # AI 칸: 이 출처는 AI 글만 올리니 그대로, 나머지(IT 종합지)는 제목·설명에 아래 낱말이 있을 때만 보임(12-15 「AI」 칸에 사조그룹·이스타항공 기사)
 AI_NATIVE = ("Simon Willison", "Hacker News", "OpenAI", "Google DeepMind", "Google AI", "Hugging Face", "Claude Code",
@@ -86,5 +120,6 @@ SLOTS = (("morning", None, 7, 0), ("evening", None, 18, 30), ("weekly", 0, 7, 10
 LEAD_MIN = 30
 LATE_OK_H = 3                  # 서버가 꺼져 있다 켜지면 3시간 안 놓친 판은 늦게라도 만든다
 PUSH_HOURS = (7, 21)
+MOVED = True                   # 12-21 한톨에 앱 「뉴스」 탭으로 옮김: 화면은 안내만, 알림 안 보냄. 모으기·브리핑은 부품으로 계속 돎
 LOCAL_MODEL = "gemma4:12b"
 ASK = Path(r"C:\CodexProjects\_shared\ai\ask.py")
