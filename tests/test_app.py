@@ -289,7 +289,10 @@ def test_server_routes(tmp_path, monkeypatch):
         with get("/manifest.webmanifest") as r:
             assert json.loads(r.read())["name"] == config.APP_NAME
         with get("/") as r:
-            assert "Content-Security-Policy" in r.headers and b"app.js" in r.read()
+            page = r.read().decode()                                       # 12-21 한톨에 앱으로 옮김: 안내만
+            assert "Content-Security-Policy" in r.headers and "한톨에 앱으로 옮겼어요" in page and "?tab=news" in page
+        with get("/sw.js") as r:
+            assert b"unregister" in r.read()                               # 폰에 담아 둔 옛 화면을 걷음
         with get("/api/meta") as r:
             assert json.loads(r.read())["ver"] == config.VER
         with get("/api/tab?t=ai") as r:
@@ -520,3 +523,26 @@ def test_trim_repeat_drops_only_sentence_that_restates_title():
         {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."}]}]}
     assert brief.trim_repeat(out) == 1
     assert [l["s"] for l in out["sections"][0]["lines"]] == ["사람과 함께 곡을 만든다.", "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다.", "", "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."]
+
+
+def test_title_change_and_daily_cap(tmp_path, monkeypatch):
+    """언론이 제목을 고치면 앞 제목을 남긴 새 줄, 화면은 고친 제목 하나. 한 출처는 하루 상한까지만."""
+    feed = config.APP_FEEDS[0]
+    monkeypatch.setattr(config, "APP_FEEDS", (feed,))
+    monkeypatch.setattr(config, "DAILY_MAX", 3)
+
+    class F:
+        title = "새 모델 공개"
+
+        def rss(self, f):
+            return [RawItem(f.name, "rss", self.title, "https://x.example/1", NOW.isoformat())] + [
+                RawItem(f.name, "rss", f"딴 소식 {i}", f"https://x.example/n{i}", NOW.isoformat()) for i in range(9)]
+    f = F()
+    assert gather.gather(f, data=tmp_path, now=NOW)[feed.name] == "ok:3"
+    monkeypatch.setattr(config, "DAILY_MAX", 80)
+    f.title = "새 모델 공개 미룸"
+    gather.gather(f, data=tmp_path, now=NOW)
+    rows = [json.loads(x) for x in (tmp_path / "items.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["was"] for r in rows if "was" in r] == ["새 모델 공개"]
+    shown = [r["title"] for r in gather.tab_items(feed.group, now=NOW, data=tmp_path, events=tmp_path / "없음") if r["title"].startswith("새 모델")]
+    assert shown == ["새 모델 공개 미룸"]
