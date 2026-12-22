@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -166,7 +168,7 @@ def test_redo_due_title_only(tmp_path):
     f = tmp_path / "briefs" / "2026-12-15-morning.json"
     mk = lambda by, mins: f.write_text(json.dumps({"made_by": by, "made_at": (now - timedelta(minutes=mins)).isoformat()}), encoding="utf-8")
     mk("제목만", 40); assert brief.redo_due(now, tmp_path) == ["morning"]
-    mk("제목만", 10); assert brief.redo_due(now, tmp_path) == []        # 30분 안이면 기다림
+    mk("제목만", 9); assert brief.redo_due(now, tmp_path) == []         # 10분 안이면 기다림
     mk("haiku", 40); assert brief.redo_due(now, tmp_path) == []         # 요약이 있으면 건드리지 않음
     mk("제목만", 40); assert brief.redo_due(now.replace(hour=11), tmp_path) == []   # 창이 지나면 안 함
 
@@ -563,3 +565,56 @@ def test_title_change_and_daily_cap(tmp_path, monkeypatch):
     assert [r["was"] for r in rows if "was" in r] == ["새 모델 공개"]
     shown = [r["title"] for r in gather.tab_items(feed.group, now=NOW, data=tmp_path, events=tmp_path / "없음") if r["title"].startswith("새 모델")]
     assert shown == ["새 모델 공개 미룸"]
+
+
+def test_title_only_morning_is_remade_again_before_seven(tmp_path, monkeypatch):
+    """06:30 판이 「제목만」이면 07:00 전에 두 번 더 만든다(가짜 시계)."""
+    from app import server
+    clock = [datetime(2026, 12, 23, 21, 30, tzinfo=timezone.utc)]      # 12-24 06:30 KST
+    made: list = []                                                    # 만든 시각
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0].astimezone(tz) if tz else clock[0].replace(tzinfo=None)
+
+    class Stop(BaseException):
+        pass
+
+    def sleep(s):
+        time.sleep(0.02)
+        clock[0] += timedelta(seconds=s)
+        if clock[0] >= datetime(2026, 12, 23, 22, 0, tzinfo=timezone.utc):
+            raise Stop
+
+    def fake_make(kind, sub="briefs", **k):
+        if sub == "briefs":
+            made.append(clock[0])
+        return {"made_by": "제목만", "items_in": 0, "sections": [], "dropped": 0, "notes": [], "awkward": 0}
+
+    monkeypatch.setattr(server, "datetime", Clock)
+    monkeypatch.setattr(server, "time", SimpleNamespace(time=lambda: clock[0].timestamp(), sleep=sleep))
+    monkeypatch.setattr(server, "log", lambda m: None)
+    monkeypatch.setattr(server, "run_translate", lambda: None)
+    monkeypatch.setattr(server.gather, "gather", lambda: {})
+    monkeypatch.setattr(server.brief, "due", lambda now, data=None: [] if made else ["morning"])
+    monkeypatch.setattr(server.brief, "redo_due", lambda now, data=None:
+                        ["morning"] if made and now - made[-1] >= timedelta(minutes=10) else [])
+    monkeypatch.setattr(server.brief, "make", fake_make)
+    with pytest.raises(Stop):
+        server.loop()
+    assert len(made) == 3
+
+
+@pytest.mark.parametrize("hour,batch", [(5, True), (6, False), (18, True)])
+def test_morning_deadline_hour_skips_batch(monkeypatch, hour, batch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 24, hour, 5, tzinfo=tz)
+
+    seen: list = []
+    monkeypatch.setattr(brief, "datetime", Clock)
+    monkeypatch.setattr(brief.subprocess, "run", lambda cmd, **k: seen.extend(cmd) or SimpleNamespace(returncode=9, stderr=""))
+    brief.call_ask("q")
+    assert ("--batch" in seen) is batch

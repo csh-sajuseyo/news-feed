@@ -314,16 +314,16 @@ def bind(port: int = config.PORT, tries: int = 10, gap: float = 2.0, sleep=time.
 
 _busy = threading.Lock()
 TRANSLATE_EVERY_S = 3600
-BRIEF_TRIES, BRIEF_RETRY_MIN = 3, 15      # 예외로 끝난 판은 15분 뒤 다시, 하루 세 번까지(부를 때마다 돈이 든다)
+BRIEF_TRIES, BRIEF_RETRY_MIN = 3, 15      # 예외·「제목만」 다시 만들기는 15분 간격, 하루 세 번까지(부를 때마다 돈이 든다)
 
 
 def run_brief(kind: str) -> bool:
-    """보이는 판을 만들었으면 True."""
+    """요약이 든 판을 만들었으면 True. 「제목만」·예외는 False(시계가 다시 시도)."""
     ok = False
     _busy.acquire()      # 줄 서서 기다린다: 건너뛰면 그날 다시 시도하지 않아 판이 빠진다(월요일 아침 판 뒤의 주간 판)
     try:
         b = brief.make(kind, polish=brief.call_polish)
-        ok = True
+        ok = b["made_by"] != "제목만"
         log(f"브리핑 {kind}: {b['made_by']} · 기사 {b['items_in']} · 탭 {len(b['sections'])} · 버림 {b['dropped']}"
             + (f" · ${b['usd']}" if b.get("usd") is not None else "") + (f" · {' / '.join(b['notes'])}" if b["notes"] else ""))
         if kind == "morning":    # 그림자: 같은 재료로 로컬 모델 판을 따로 만들어 숫자만 쌓는다(보이는 판은 그대로, 바깥 AI 0)
@@ -380,7 +380,7 @@ def loop() -> None:
             for kind, redo in [(k, "") for k in brief.due(now)] + [(k, "-다시") for k in brief.redo_due(now)]:
                 key = (day, kind + redo)
                 n, at = tried.get(key, (0, now))
-                if at and now >= at and n < BRIEF_TRIES:      # 같은 판은 하루 한 번, 예외로 끝났을 때만 다시
+                if at and now >= at and n < BRIEF_TRIES:      # 요약이 든 판은 하루 한 번, 예외·「제목만」이면 다시
                     tried[key] = (n + 1, None)
                     threading.Thread(target=work, args=(kind, key, n + 1), daemon=True).start()
         except Exception as e:

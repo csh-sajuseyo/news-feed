@@ -255,7 +255,9 @@ def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리�
         q.write_text(text, encoding="utf-8")
         cmd = [sys.executable.replace("pythonw.exe", "python.exe"), "-I", str(config.ASK), "--model", model,
                "--feature", feature, "--project", "news-feed", "--in", str(q), "--out", str(a),
-               "--max-tokens", str(max_tokens), "--no-think", "--batch"]
+               "--max-tokens", str(max_tokens), "--no-think"]
+        if datetime.now(KST).hour != 6:     # 06시대 아침 판은 07:00 마감이라 일괄 처리(반값, 최대 2시간 대기)를 안 쓴다
+            cmd.append("--batch")
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -604,7 +606,7 @@ def due(now: datetime, data: Path | None = None) -> list[str]:
 
 
 def redo_due(now: datetime, data: Path | None = None) -> list[str]:
-    """오늘 판이 「제목만」으로 남았고 30분이 지났으면 다시 만들 판(늦게 켜진 날 요약 채우기). 시간 창은 due와 같다."""
+    """오늘 판이 「제목만」으로 남았고 10분이 지났으면 다시 만들 판(늦게 켜진 날 요약 채우기). 시간 창은 due와 같다."""
     k = now.astimezone(KST)
     out = []
     for kind, wd, h, m in config.SLOTS:
@@ -613,7 +615,7 @@ def redo_due(now: datetime, data: Path | None = None) -> list[str]:
             continue
         try:
             b = json.loads((( data or config.DATA) / "briefs" / f"{k.date().isoformat()}-{kind}.json").read_text(encoding="utf-8"))
-            if b.get("made_by") == "제목만" and now - datetime.fromisoformat(b["made_at"]) >= timedelta(minutes=30):
+            if b.get("made_by") == "제목만" and now - datetime.fromisoformat(b["made_at"]) >= timedelta(minutes=10):      # 06:30 판이 실패해도 07:00 전에 두 번 더
                 out.append(kind)
         except (OSError, ValueError, KeyError):
             pass
