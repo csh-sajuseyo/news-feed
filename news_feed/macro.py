@@ -1,11 +1,12 @@
-"""Market indicators and the economic calendar (all key-less, official or feed-style sources).
+"""Market indicators and the economic calendar (official or feed-style sources; only FRED can use a free key).
 
 Markets (why: docs/SOURCES.md)
   BTC, XLM      : Binance public market-data API (no key) — live price and 24h change
   원/달러        : ECB euro reference rates (official, same day ~16:00 CET), KRW per USD = KRW/EUR ÷ USD/EUR;
                   fallback FRED DEXKOUS (Fed H.10)
   미10년         : U.S. Treasury daily par yield curve CSV (official, same day, public domain)
-  달러·S&P500·나스닥·WTI : FRED graph CSV (St. Louis Fed, official, daily, 1+ day late)
+  달러·S&P500·나스닥·WTI : FRED (St. Louis Fed, official, daily, 1+ day late) — its API when the free key file
+                  %USERPROFILE%\HanAI\fred_api_key.key exists, else the key-less graph CSV
   Every value carries its real series name and the date it refers to. No futures, no DXY, no gold:
   there is no free source that allows automated download for those (Stooq is blocked; Yahoo and
   Investing.com forbid it; FRED no longer carries a gold price).
@@ -35,6 +36,8 @@ KST = timezone(timedelta(hours=9))
 ET_TZ = ZoneInfo("America/New_York")
 
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
+FRED_KEY_FILE = Path.home() / "HanAI" / "fred_api_key.key"  # same place as han-ai hanai/econ.py key()
 FRED_GAP = 1.0  # robots.txt: Crawl-delay 1
 TREASURY_URL = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
                 "daily-treasury-rates.csv/{year}/all")
@@ -80,11 +83,35 @@ def _with_change(q: dict) -> dict:
     return q
 
 
-def fred_latest(f: Fetcher, key: str, series: str, name: str, short: str, unit: str, kind: str) -> dict | None:
+def fred_key() -> str:
+    """The key, or "" when there is no file. Read every time, so a file added later needs no restart."""
+    try:
+        return FRED_KEY_FILE.read_text(encoding="utf-8-sig", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def _fred_obs(f: Fetcher, series: str) -> list[tuple[str, float | None]]:
+    """The API takes the key in the address, and requests puts the address in its errors: raise only a code or a type name."""
     start = (date.today() - timedelta(days=30)).isoformat()
-    text = f.text(FRED_URL, params={"id": series, "cosd": start})
-    obs = [(row[0], _num(row[1])) for row in csv.reader(io.StringIO(text)) if len(row) >= 2]
-    obs = [(d, v) for d, v in obs[1:] if v is not None]
+    key = fred_key()
+    if key and not re.fullmatch(r"[0-9a-z]{32}", key):  # never send some other secret pasted by mistake
+        raise RuntimeError("key file is not a 32-character FRED key")
+    try:
+        if key:
+            r = f.get(FRED_API_URL, allow_redirects=False, params={
+                "series_id": series, "api_key": key, "file_type": "json", "observation_start": start})
+            return [(o["date"], _num(o["value"])) for o in r.json()["observations"]]
+        text = f.text(FRED_URL, params={"id": series, "cosd": start})
+        return [(row[0], _num(row[1])) for row in csv.reader(io.StringIO(text)) if len(row) >= 2][1:]
+    except Exception as exc:
+        code = getattr(getattr(exc, "response", None), "status_code", None)
+        why = f"HTTP {code}" if code else type(exc).__name__
+    raise RuntimeError(why)  # outside the except block: the original error is not even kept as context
+
+
+def fred_latest(f: Fetcher, key: str, series: str, name: str, short: str, unit: str, kind: str) -> dict | None:
+    obs = [(d, v) for d, v in _fred_obs(f, series) if v is not None]
     if not obs:
         return None
     d, v = obs[-1]
@@ -224,7 +251,7 @@ def fetch_markets(f: Fetcher, fred: bool = True) -> tuple[dict[str, Any], dict[s
             status[spec[0]] = "ok:FRED" if q else "error:no data"
         except Exception as exc:
             # one failure = stop asking this round: five 15 s timeouts in a row held up the exchange notices
-            status[spec[0]] = fred_down = f"error:fred {type(exc).__name__}"
+            status[spec[0]] = fred_down = f"error:fred {exc}"
     try:
         q = treasury_us10y(f)
         if q:
@@ -237,11 +264,11 @@ def fetch_markets(f: Fetcher, fred: bool = True) -> tuple[dict[str, Any], dict[s
         q = ecb_usdkrw(f)
     except Exception as exc:
         errs.append(f"ecb {type(exc).__name__}")
-    if q is None and not fred_down:
+    if q is None and fred and not fred_down:
         try:
             q = fred_latest(f, "usdkrw", "DEXKOUS", "원/달러 환율(연준 H.10)", "원/달러", "원", "기준")
         except Exception as exc:
-            errs.append(f"fred {type(exc).__name__}")
+            errs.append(f"fred {exc}")
     if q:
         out["usdkrw"] = q
         status["usdkrw"] = f"ok:{q['source']}"

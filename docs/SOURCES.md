@@ -87,5 +87,8 @@ Why:
 - **FRED is asked every 6 hours, 1 s apart** (2026-12-22). Since 2026-12-18 it refuses, and since 12-20 it hangs on, our
   `User-Agent` only (another client name on the same PC gets 200). We had asked five daily series every 15 minutes with no
   gap, against its `Crawl-delay: 1`. We do **not** change our name to get around it; the proper way in is its API with a
-  free key. Until then `usd_broad`, `sp500`, `nasdaq`, `wti` keep their last value with its date.
+  free key: when `%USERPROFILE%\HanAI\fred_api_key.key` exists we use `api.stlouisfed.org` (noticed within 15 minutes,
+  no restart). Until then `usd_broad`, `sp500`, `nasdaq`, `wti` keep their last value with its date. The key travels in
+  the address, so FRED errors are written only as a code or a type name.
+- This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
 - **FRED** (Federal Reserve Bank of St. Louis): official, very stable, key-less CSV download intended for reuse.

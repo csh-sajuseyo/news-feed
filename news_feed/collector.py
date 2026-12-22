@@ -22,7 +22,7 @@ RESERVE_HAIKU_BRIEF = 0.02  # a Haiku briefing costs a cent or two; keeps 4 slot
 from .budget import KST, DailyBudget
 from .classifier import Classifier, rule_tag
 from .feed import write_feed
-from .macro import atomic_write_json, fetch_calendar, fetch_markets
+from .macro import atomic_write_json, fetch_calendar, fetch_markets, fred_key
 from .market_events import write as write_market_events
 from .sources import Fetcher, RawItem
 from .store import append_labels, append_summaries, load_events
@@ -168,6 +168,7 @@ class Collector:
         self.status: dict[str, str] = {}
         self._next_markets = 0.0
         self._next_fred = 0.0
+        self._fred_key = fred_key()
         self._next_calendar = 0.0
         self._next_market_events = 0.0
         self._brief_tries: dict[str, list[float]] = {}
@@ -197,8 +198,10 @@ class Collector:
             return {}
         self._next_markets = time.monotonic() + MARKETS_EVERY
         now = datetime.now(timezone.utc)
-        fred = force or time.monotonic() >= self._next_fred
+        key = fred_key()  # a new or corrected key file is used at once, not up to 6 hours later
+        fred = force or key != self._fred_key or time.monotonic() >= self._next_fred
         if fred:
+            self._fred_key = key
             self._next_fred = time.monotonic() + FRED_EVERY
         items, status = fetch_markets(self.fetcher, fred)
         if items:
