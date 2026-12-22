@@ -205,7 +205,7 @@ class Weekly:
         text = json.dumps(payload, ensure_ascii=False)
         est_in = 1000 + len(text) // 2
         worst = self.budget.worst_case(est_in, MAX_TOKENS, self.model) * 0.5  # batch price
-        if self.budget.spent() + worst > self.budget.cap:
+        if not self.budget.fits(worst):
             return "skipped: daily cap"
         if self.shared is not None and not self.shared.allows(worst):
             return "skipped: AI+ monthly limit"

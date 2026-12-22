@@ -408,7 +408,7 @@ def test_signals_are_polished_and_flagged_extras_blanked(monkeypatch):
 def test_polish_replaces_only_safe_lines(env):
     data, ev, _ = env
     refs, _ = brief.collect_input("evening", NOW, data, ev)
-    out = {"one_line": "공무원 독자에게 참고할 만한 소식이다", "sections": [], "top3": [{"title": "가나다라 사업", "body": "원래 글이다", "links": []}]}
+    out = {"one_line": "공무원 독자에게 참고할 만한 1,028억 원 사업 소식이다", "sections": [], "top3": [{"title": "가나다라 사업", "body": "원래 글이다", "links": []}]}
     seen = []
     ans = json.dumps({"one_line": "A사가 1,028억 원어치 사업을 따냈다.", "top0.title": "A사 수주", "top0.body": "시사한다"}, ensure_ascii=False)
     n, _, why = brief.apply_polish(out, lambda t: (seen.append(t), (ans, {"usd": 0.01}, ""))[1], [])
