@@ -10,6 +10,7 @@ import os
 import re
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -53,7 +54,10 @@ def gather(fetcher: Fetcher | None = None, data: Path | None = None, now: dateti
     new: list[dict] = []
     last_host = ""
     with LOCK:
-        seen = {r.get("id") for r in read_tail(f, MAX_LINES)}
+        kept = read_tail(f, MAX_LINES)
+    seen = {r.get("id"): r.get("title") for r in kept}      # 뒤 줄이 앞 줄을 덮음 = 지금 제목
+    today = iso(now)[:10]
+    per = Counter(r.get("source") for r in kept if (r.get("collected_at") or "")[:10] == today)
     for feed in config.APP_FEEDS:
         if _host(feed.url) == last_host:
             sleep(3)                                     # 같은 주인에게는 띄워서
@@ -70,10 +74,13 @@ def gather(fetcher: Fetcher | None = None, data: Path | None = None, now: dateti
                 if undated > UNDATED_MAX:
                     continue
             pub = it.published_at or iso(now)
-            if it.id in seen or pub < since or not it.url.startswith(("http://", "https://")):
+            old = seen.get(it.id)
+            if old == it.title or pub < since or not it.url.startswith(("http://", "https://")) or per[feed.name] >= config.DAILY_MAX:
                 continue
-            seen.add(it.id)
-            new.append({"id": it.id, "tab": feed.group, "source": feed.name, "title": it.title, "url": it.url,
+            seen[it.id] = it.title
+            per[feed.name] += 1
+            new.append({**({"was": old} if old else {}),         # 언론이 제목을 고쳤으면 새 줄 + 앞 제목(고침 이력)
+                        "id": it.id, "tab": feed.group, "source": feed.name, "title": it.title, "url": it.url,
                         "summary": it.summary[:240], "published_at": pub, "collected_at": iso(now)})
             n += 1
         status[feed.name] = f"ok:{n}"
@@ -174,7 +181,7 @@ def tab_items(tab: str, hours: float = 48, limit: int = 60, now: datetime | None
     여러 언론이 쓴 같은 사건은 가장 새 줄 하나로 묶고 다른 언론 줄은 r["others"]에(언론마다 하나). 한 출처는 limit의 30%까지."""
     now = now or now_utc()
     since = iso(now - timedelta(hours=hours))
-    rows = [r for r in read_tail(items_file(data), MAX_LINES) if r.get("tab") == tab]
+    rows = list({r["id"]: r for r in read_tail(items_file(data), MAX_LINES) if r.get("tab") == tab}.values())   # 같은 기사는 뒤 줄(고친 제목)만
     rows += [r for r in event_rows(events) if r["tab"] == tab]
     rows = [{**r, "title": html.unescape(r["title"])} for r in rows]          # 피드에서 &quot; 가 그대로 온 제목(12-15 화면에 날것)
     if tab == "ai":                                                          # IT 종합지의 AI와 상관없는 기사는 AI 칸에서 뺌

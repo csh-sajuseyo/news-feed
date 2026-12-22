@@ -23,6 +23,7 @@ from .budget import KST, DailyBudget
 from .classifier import Classifier, rule_tag
 from .feed import write_feed
 from .macro import atomic_write_json, fetch_calendar, fetch_markets
+from .market_events import write as write_market_events
 from .sources import Fetcher, RawItem
 from .store import append_labels, append_summaries, load_events
 from .article import ArticleReader
@@ -39,6 +40,7 @@ DATA = ROOT / "data"
 MARKETS_EVERY = 900
 CALENDAR_EVERY = 6 * 3600
 BRIEF_RETRY_EVERY = 900
+MARKET_EVENTS_EVERY = 3600  # data/시장사건.jsonl (코인AI·비트선물 연구가 읽는 표)
 RELABEL_PER_POLL = 24      # unclassified items retried per poll
 RELABEL_WINDOW_H = 36      # only items newer than this
 SUMMARY_PER_POLL = 12      # body summaries per poll (pages are read politely, one site at a time)
@@ -165,6 +167,7 @@ class Collector:
         self.status: dict[str, str] = {}
         self._next_markets = 0.0
         self._next_calendar = 0.0
+        self._next_market_events = 0.0
         self._brief_tries: dict[str, list[float]] = {}
         self._relabel_tried: set[str] = set()
         self._relabel_fails: dict[str, int] = {}
@@ -240,7 +243,7 @@ class Collector:
         for r in todo:  # failed ones are not marked as tried (retried, at most twice more)
             if r["id"] in labels:
                 self._relabel_tried.add(r["id"])
-            else:
+            elif not (stop and "Timeout" in stop):  # a busy model is not the item's fault: not counted, retried next poll
                 self._relabel_fails[r["id"]] = self._relabel_fails.get(r["id"], 0) + 1
         append_labels(self.data_dir, labels, self.cfg["model"], now.isoformat(timespec="seconds"))
         return f"{len(labels)}/{len(todo)} ${cost:.4f}" + (f" ({stop[:80]})" if stop else "")
@@ -427,11 +430,19 @@ class Collector:
             feed = "ok"
         except Exception as exc:
             feed = f"error:{type(exc).__name__}"
+        market = None
+        if time.monotonic() >= self._next_market_events:
+            self._next_market_events = time.monotonic() + MARKET_EVENTS_EVERY
+            try:
+                market = f"ok:{write_market_events(self.data_dir, self.calendar, now)['줄']}"
+            except Exception as exc:
+                market = f"error:{type(exc).__name__}"
         summary = {
             "at": now.isoformat(timespec="seconds"), "only": sorted(only) if only else None, "sources": status, "slow": slow or None,
             "new": len(uniq), "skipped_old": skipped_old, "classified": len(ai), "cost_usd": round(cost, 6),
             "spent_today_usd": round(self.budget.spent(), 6), "classify_stopped": stop,
             "relabel": relabel, "summarize": summ, "brief": brief, "weekly": weekly, "feed": feed,
+            "market_events": market,
         }
         with (self.data_dir / "run_log.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(summary, ensure_ascii=False) + "\n")

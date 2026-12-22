@@ -40,6 +40,8 @@ class SharedLedger:
         for _ in range(200):  # ~10 s
             try:
                 return os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except PermissionError:  # Windows: another writer is deleting the lock this instant (12-22: 31 of 100 rows lost under load)
+                time.sleep(0.05)
             except FileExistsError:
                 try:  # a lock older than 60 s was left by a crashed writer
                     if time.time() - lock.stat().st_mtime > 60:

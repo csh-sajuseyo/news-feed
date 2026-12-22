@@ -129,11 +129,28 @@ def test_brief_falls_back_local_then_titles(env):
     assert b["made_by"] == "제목만" and "모든 줄이 검사에서 빠짐" in b["notes"]
 
 
+def test_local_brief_goes_tab_by_tab_and_shadow_stays_hidden(env):
+    """로컬 모델은 탭 하나씩 부르고 그 탭 칸만 받는다. 그림자 판(sub)은 진짜 판 폴더·한톨에 줍기를 건드리지 않는다."""
+    data, ev, _ = env
+    asked = []
+
+    def local(text):
+        asked.append(text.rsplit("이번에는 ", 1)[1].split(" ")[0])
+        refs, _ = brief.collect_input("morning", NOW, data, ev)
+        return good_answer(refs), ""            # 답은 늘 ai·estate 두 칸을 다 담는다
+    b = brief.make("morning", now=NOW, data=data, events=ev, ask=brief.no_api, local=local, sub="briefs_local")
+    assert len(asked) >= 2 and set(asked) <= set(config.TAB_KEYS)          # 탭마다 한 번
+    assert [s["tab"] for s in b["sections"]] == ["ai", "estate"]            # 딴 탭 부름에서 온 같은 줄은 겹치지 않음
+    assert [len(s["lines"]) for s in b["sections"]] == [1, 1]
+    assert (data / "briefs_local" / "2026-12-15-morning.json").exists()
+    assert not (data / "briefs" / "2026-12-15-morning.json").exists() and not (data / "tech_signals").exists()
+
+
 def test_due_slots(tmp_path):
     kst = brief.KST
     at = lambda *a: datetime(*a, tzinfo=kst)
-    assert brief.due(at(2026, 12, 15, 6, 29), tmp_path) == []
-    assert brief.due(at(2026, 12, 15, 6, 30), tmp_path) == ["morning"]          # 30분 전부터
+    assert brief.due(at(2026, 12, 15, 5, 59), tmp_path) == []
+    assert brief.due(at(2026, 12, 15, 6, 0), tmp_path) == ["morning"]           # 60분 전부터(06:30 전에 보이게)
     assert brief.due(at(2026, 12, 15, 10, 1), tmp_path) == []                   # 3시간 넘게 늦으면 건너뜀
     assert brief.due(at(2026, 12, 14, 7, 0), tmp_path) == ["morning", "weekly"]  # 월요일
     assert brief.due(at(2026, 12, 15, 18, 40), tmp_path) == ["evening"]
@@ -289,7 +306,10 @@ def test_server_routes(tmp_path, monkeypatch):
         with get("/manifest.webmanifest") as r:
             assert json.loads(r.read())["name"] == config.APP_NAME
         with get("/") as r:
-            assert "Content-Security-Policy" in r.headers and b"app.js" in r.read()
+            page = r.read().decode()                                       # 12-21 한톨에 앱으로 옮김: 안내만
+            assert "Content-Security-Policy" in r.headers and "한톨에 앱으로 옮겼어요" in page and "?tab=news" in page
+        with get("/sw.js") as r:
+            assert b"unregister" in r.read()                               # 폰에 담아 둔 옛 화면을 걷음
         with get("/api/meta") as r:
             assert json.loads(r.read())["ver"] == config.VER
         with get("/api/tab?t=ai") as r:
@@ -520,3 +540,26 @@ def test_trim_repeat_drops_only_sentence_that_restates_title():
         {"t": t, "s": "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."}]}]}
     assert brief.trim_repeat(out) == 1
     assert [l["s"] for l in out["sections"][0]["lines"]] == ["사람과 함께 곡을 만든다.", "구글 딥마인드가 음악 생성 모델 Lyria 4를 16일 발표했다.", "", "구글 딥마인드가 음악 생성 모델 Lyria 4를 무료로 공개했다."]
+
+
+def test_title_change_and_daily_cap(tmp_path, monkeypatch):
+    """언론이 제목을 고치면 앞 제목을 남긴 새 줄, 화면은 고친 제목 하나. 한 출처는 하루 상한까지만."""
+    feed = config.APP_FEEDS[0]
+    monkeypatch.setattr(config, "APP_FEEDS", (feed,))
+    monkeypatch.setattr(config, "DAILY_MAX", 3)
+
+    class F:
+        title = "새 모델 공개"
+
+        def rss(self, f):
+            return [RawItem(f.name, "rss", self.title, "https://x.example/1", NOW.isoformat())] + [
+                RawItem(f.name, "rss", f"딴 소식 {i}", f"https://x.example/n{i}", NOW.isoformat()) for i in range(9)]
+    f = F()
+    assert gather.gather(f, data=tmp_path, now=NOW)[feed.name] == "ok:3"
+    monkeypatch.setattr(config, "DAILY_MAX", 80)
+    f.title = "새 모델 공개 미룸"
+    gather.gather(f, data=tmp_path, now=NOW)
+    rows = [json.loads(x) for x in (tmp_path / "items.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["was"] for r in rows if "was" in r] == ["새 모델 공개"]
+    shown = [r["title"] for r in gather.tab_items(feed.group, now=NOW, data=tmp_path, events=tmp_path / "없음") if r["title"].startswith("새 모델")]
+    assert shown == ["새 모델 공개 미룸"]
