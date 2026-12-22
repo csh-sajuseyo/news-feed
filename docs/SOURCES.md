@@ -59,8 +59,11 @@ We store only the headline, a short description (≤ 240 chars) and the link —
 | what | source | why |
 |---|---|---|
 | CPI, jobs report, PPI, JOLTS, ECI | BLS release schedule, official iCalendar `bls.gov/schedule/news_release/bls.ics` | the publisher's own schedule, machine-readable |
+| ↳ CPI, jobs report where BLS gives no dates | shared table `_market/flowlab/releases/us_releases.csv` (made outside this repo: FRED actual dates, OMB 2027 schedule) | FRED lists past dates only; bls.gov answers 403 since 2026-12-20. No PPI/JOLTS/ECI in it |
 | GDP, PCE | BEA release schedule iCalendar `bea.gov/news/schedule/ics/online-calendar-subscription.ics` | same |
 | FOMC | `federalreserve.gov/monetarypolicy/fomccalendars.htm` (official page, public domain) | the Fed publishes no feed for meeting dates; the 2026 dates are bundled as a fallback |
+
+A source that fails or answers with no events keeps its last good rows; `data/calendar.json` `got` says when each source's rows were received.
 
 ## Market indicators (every 15 minutes)
 

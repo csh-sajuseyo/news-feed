@@ -11,8 +11,9 @@ Markets (why: docs/SOURCES.md)
   there is no free source that allows automated download for those (Stooq is blocked; Yahoo and
   Investing.com forbid it; FRED no longer carries a gold price).
 
-Calendar
+Calendar (a source that fails keeps its last good rows; it never empties the others or itself)
   BLS release schedule (official iCalendar)   — CPI, jobs report, PPI, JOLTS, ECI
+  US_RELEASES table (shared file, FRED actual dates + OMB schedule) — CPI and jobs report where BLS has no dates
   BEA release schedule (official iCalendar)   — GDP, PCE (Personal Income and Outlays)
   FOMC meeting dates (federalreserve.gov official calendar page, US-government public domain),
   with the published 2026 dates bundled as a fallback.
@@ -322,6 +323,11 @@ def market_line(markets: dict[str, Any]) -> str:
 BLS_ICS = "https://www.bls.gov/schedule/news_release/bls.ics"
 BEA_ICS = "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics"
 FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+# One shared copy, made outside this repo (_market/flowlab/README.md). FRED itself lists past release dates only.
+US_RELEASES = Path(__file__).resolve().parents[2] / "_market" / "flowlab" / "releases" / "us_releases.csv"
+TABLE_SOURCE = "BLS (FRED·OMB table)"
+TABLE_KINDS = {"물가": "Consumer Price Index", "고용": "Employment Situation"}
+TABLE_BACK = timedelta(days=400)
 
 # (keyword in SUMMARY, Korean name, kind, importance)
 CAL_KEYWORDS = (
@@ -464,25 +470,63 @@ def fomc_events(meetings: list[tuple[str, str]], source: str) -> list[dict]:
     return rows
 
 
-def fetch_calendar(f: Fetcher) -> tuple[list[dict], dict[str, str]]:
-    rows: list[dict] = []
+def table_events(path: Path, now: datetime) -> list[dict]:
+    """CPI and jobs-report dates from the shared table, from TABLE_BACK ago on."""
+    rows = []
+    with path.open(encoding="utf-8-sig", newline="") as fh:
+        for r in csv.DictReader(fh):
+            title = TABLE_KINDS.get(r["kind"])
+            if not title or "새_달_값_없음" in (r["flags"] or ""):  # FRED date without a new month's figure
+                continue
+            dt = datetime.fromisoformat(r["at_utc"].replace("Z", "+00:00"))
+            if dt < now - TABLE_BACK:
+                continue
+            _, name_ko, kind, imp = next(k for k in CAL_KEYWORDS if k[0] == title)
+            url = ("https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf" if r["basis"] == "scheduled"
+                   else f"https://fred.stlouisfed.org/release?rid={10 if r['kind'] == '물가' else 50}")
+            rows.append(_cal_row(dt, name_ko, f"{title}, {r['ref_month']}", kind, imp, TABLE_SOURCE, url))
+    if not any(r["at_utc"] > now.isoformat() for r in rows):
+        raise ValueError("no future dates in table")
+    return rows
+
+
+def _fill(live: list[dict], table: list[dict]) -> list[dict]:
+    """Table rows only for months outside what BLS itself covers, so a date BLS moved is not listed twice."""
+    months: dict[str, list[str]] = {}
+    for r in live:
+        months.setdefault(r["name_ko"], []).append(r["at_utc"][:7])
+    return [r for r in table if not (m := months.get(r["name_ko"])) or not min(m) <= r["at_utc"][:7] <= max(m)]
+
+
+def fetch_calendar(f: Fetcher, old: list[dict] | None = None, got: dict[str, str] | None = None,
+                   table: Path = US_RELEASES) -> tuple[list[dict], dict[str, str]]:
+    """old: the last calendar; got: {source: when its rows were received}, updated in place.
+    A source that fails (or answers with nothing) keeps its old rows and its old time."""
+    old, got = old or [], {} if got is None else got
+    now = datetime.now(timezone.utc)
     status: dict[str, str] = {}
-    for name, url in (("BLS-schedule", BLS_ICS), ("BEA-schedule", BEA_ICS)):
+
+    def take(label: str, source: str, read: Any) -> list[dict]:
         try:
-            got = calendar_from_ics(f.text(url, accept="text/calendar, */*"), name.split("-")[0], url)
-            rows += got
-            status[name] = f"ok:{len(got)}"
+            rows = read()
+            if not rows:
+                raise ValueError("no events")
+            got[source] = now.isoformat(timespec="seconds")
+            status[label] = f"ok:{len(rows)}"
         except Exception as exc:
-            status[name] = f"error:{type(exc).__name__}: {str(exc)[:100]}"
-    try:
-        meetings = parse_fomc_page(f.text(FOMC_URL))
-        if not meetings:
-            raise ValueError("no meetings parsed")
-        rows += fomc_events(meetings, "Fed")
-        status["FOMC-calendar"] = f"ok:{len(meetings)}"
-    except Exception as exc:
-        rows += fomc_events(list(FOMC_2026_FALLBACK), "Fed (bundled 2026 list)")
-        status["FOMC-calendar"] = f"fallback:{type(exc).__name__}"
+            rows = [r for r in old if r.get("source") == source]
+            status[label] = (f"error:{type(exc).__name__}: {str(exc)[:100]}"
+                             + (f" (kept {len(rows)} from {got.get(source, '?')})" if rows else ""))
+        return rows
+
+    bls = take("BLS-schedule", "BLS", lambda: calendar_from_ics(f.text(BLS_ICS, accept="text/calendar, */*"), "BLS", BLS_ICS))
+    rows = bls + _fill(bls, take("BLS-table", TABLE_SOURCE, lambda: table_events(table, now)))
+    rows += take("BEA-schedule", "BEA", lambda: calendar_from_ics(f.text(BEA_ICS, accept="text/calendar, */*"), "BEA", BEA_ICS))
+    fed = take("FOMC-calendar", "Fed", lambda: fomc_events(parse_fomc_page(f.text(FOMC_URL)), "Fed"))
+    if not fed:
+        fed = fomc_events(list(FOMC_2026_FALLBACK), "Fed (bundled 2026 list)")
+        status["FOMC-calendar"] = "fallback:" + status["FOMC-calendar"].removeprefix("error:")
+    rows += fed
     # dedup (GDP keyword can match twice), sort
     uniq = {(r["at_utc"], r["name_ko"]): r for r in rows}
     return sorted(uniq.values(), key=lambda r: r["at_utc"]), status
