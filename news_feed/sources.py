@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,8 @@ import requests
 
 USER_AGENT = "news-feed/0.2 (+personal research; public RSS/notice collector)"
 TIMEOUT = 15
+BACKOFF_FIRST, BACKOFF_MAX = 600, 1800     # seconds to leave a source alone after HTTP 429 (doubles each time)
+RETRY_AFTER_MAX = 86400                    # a longer Retry-After is treated as one day
 
 
 @dataclass(frozen=True)
@@ -180,11 +183,25 @@ def parse_feed(xml_text: str | bytes, source: str, reliability: float, group: st
 CONTACT_HOSTS = ("bls.gov",)
 
 
+def _retry_after(value: str | None) -> float:
+    """Retry-After header (seconds or an HTTP date) as seconds from now; 0 when absent or unreadable."""
+    value = (value or "").strip()
+    if value.isdecimal():
+        return min(int(value), RETRY_AFTER_MAX)
+    try:
+        at = parsedate_to_datetime(value)
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        return min(max(0.0, (at - datetime.now(timezone.utc)).total_seconds()), RETRY_AFTER_MAX)
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+
+
 class Fetcher:
     def __init__(self, session: requests.Session | None = None, contact: str = "") -> None:
         self.session = session or requests.Session()
         self.contact = contact.strip()
         self.session.headers.update({"User-Agent": USER_AGENT})
+        self._paused: dict[str, tuple[float, float]] = {}     # source -> (time.monotonic() to ask again, last own wait)
 
     def _headers(self, url: str, accept: str | None) -> dict[str, str]:
         h: dict[str, str] = {}
@@ -253,16 +270,25 @@ class Fetcher:
         return out
 
     def collect(self, only: set[str] | None = None) -> tuple[list[RawItem], dict[str, str]]:
-        """Fetch every source (or only the named ones); a failing source never stops the others."""
+        """Fetch every source (or only the named ones); a failing source never stops the others.
+        A source that answered 429 is left out (no status either) until its wait is over."""
         items: list[RawItem] = []
         status: dict[str, str] = {}
         for name, job in self.jobs():
             if only is not None and name not in only:
                 continue
+            until, wait = self._paused.get(name, (0.0, 0.0))
+            if time.monotonic() < until:
+                continue
             try:
                 got = job()
                 items.extend(got)
                 status[name] = f"ok:{len(got)}"
+                self._paused.pop(name, None)
             except Exception as exc:  # network/HTTP/parse — keep going
+                resp = getattr(exc, "response", None)
+                if resp is not None and resp.status_code == 429:
+                    wait = min(wait * 2 or BACKOFF_FIRST, BACKOFF_MAX)
+                    self._paused[name] = (time.monotonic() + max(wait, _retry_after(resp.headers.get("Retry-After"))), wait)
                 status[name] = f"error:{type(exc).__name__}: {str(exc)[:120]}"
         return items, status

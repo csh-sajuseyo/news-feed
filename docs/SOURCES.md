@@ -3,6 +3,8 @@
 Rule: free, no login, no API key, published for automated readers (RSS / iCalendar / CSV download).
 No paid sources, no paywalled sources, no sites whose terms forbid scraping. Each source is fetched
 independently; one failing never stops the others (`run.py --check-sources` shows the state).
+A source that answers 429 (too many requests) is left alone for 10, 20, then 30 minutes, or for its
+`Retry-After` if that is longer (at most one day); skipped polls have no entry in `run_log.jsonl`.
 
 ## News and notices (every 5 minutes)
 
