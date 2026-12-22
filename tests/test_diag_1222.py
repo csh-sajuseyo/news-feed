@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import brief, server
+from app import brief, config, gather, server
 from news_feed.budget import DailyBudget
 from news_feed.collector import Collector
 from news_feed.sources import RawItem
@@ -262,3 +262,18 @@ def test_explain_failure_gives_the_turn_back(tmp_path):
         with pytest.raises(RuntimeError):
             brief.explain("글", tmp_path, boom, "D")
     assert brief.explain("글", tmp_path, lambda q, **k: ("한 줄", {}, ""), "D")[0] == "한 줄"
+
+
+# ── NE-6: 출처별 하루 상한 ────────────────────────────────────────────────
+def test_daily_source_cap_follows_the_korean_day(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DAILY_MAX", 1)
+    monkeypatch.setattr(config, "APP_FEEDS", [SimpleNamespace(name="S", url="https://s/rss", group="econ")])
+
+    def got(i, *utc):
+        now = datetime(2026, 12, *utc, tzinfo=timezone.utc)
+        f = SimpleNamespace(rss=lambda feed: [item(i, now.isoformat(timespec="seconds"))])
+        return gather.gather(f, tmp_path, now)["S"]
+    assert got(1, 22, 23, 50) == "ok:1"                          # 12-23 08:50 KST
+    assert got(2, 23, 0, 10) == "ok:0"                           # 09:10 — 아직 같은 날
+    assert got(3, 23, 14, 50) == "ok:0"                          # 23:50
+    assert got(4, 23, 15, 10) == "ok:1"                          # 다음 날 00:10
