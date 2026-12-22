@@ -129,11 +129,28 @@ def test_brief_falls_back_local_then_titles(env):
     assert b["made_by"] == "제목만" and "모든 줄이 검사에서 빠짐" in b["notes"]
 
 
+def test_local_brief_goes_tab_by_tab_and_shadow_stays_hidden(env):
+    """로컬 모델은 탭 하나씩 부르고 그 탭 칸만 받는다. 그림자 판(sub)은 진짜 판 폴더·한톨에 줍기를 건드리지 않는다."""
+    data, ev, _ = env
+    asked = []
+
+    def local(text):
+        asked.append(text.rsplit("이번에는 ", 1)[1].split(" ")[0])
+        refs, _ = brief.collect_input("morning", NOW, data, ev)
+        return good_answer(refs), ""            # 답은 늘 ai·estate 두 칸을 다 담는다
+    b = brief.make("morning", now=NOW, data=data, events=ev, ask=brief.no_api, local=local, sub="briefs_local")
+    assert len(asked) >= 2 and set(asked) <= set(config.TAB_KEYS)          # 탭마다 한 번
+    assert [s["tab"] for s in b["sections"]] == ["ai", "estate"]            # 딴 탭 부름에서 온 같은 줄은 겹치지 않음
+    assert [len(s["lines"]) for s in b["sections"]] == [1, 1]
+    assert (data / "briefs_local" / "2026-12-15-morning.json").exists()
+    assert not (data / "briefs" / "2026-12-15-morning.json").exists() and not (data / "tech_signals").exists()
+
+
 def test_due_slots(tmp_path):
     kst = brief.KST
     at = lambda *a: datetime(*a, tzinfo=kst)
-    assert brief.due(at(2026, 12, 15, 6, 29), tmp_path) == []
-    assert brief.due(at(2026, 12, 15, 6, 30), tmp_path) == ["morning"]          # 30분 전부터
+    assert brief.due(at(2026, 12, 15, 5, 59), tmp_path) == []
+    assert brief.due(at(2026, 12, 15, 6, 0), tmp_path) == ["morning"]           # 60분 전부터(06:30 전에 보이게)
     assert brief.due(at(2026, 12, 15, 10, 1), tmp_path) == []                   # 3시간 넘게 늦으면 건너뜀
     assert brief.due(at(2026, 12, 14, 7, 0), tmp_path) == ["morning", "weekly"]  # 월요일
     assert brief.due(at(2026, 12, 15, 18, 40), tmp_path) == ["evening"]

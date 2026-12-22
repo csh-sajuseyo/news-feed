@@ -115,11 +115,11 @@ AI_WORDS = re.compile(r"(?<![A-Za-z])(AI|GPU|HBM|LLM|SW)(?![A-Za-z])|인공지�
 ESTATE_WORDS = ("부동산", "아파트", "집값", "전세", "월세", "청약", "분양", "주택", "재건축", "재개발", "공시가")
 
 GATHER_EVERY_MIN = 15
-# 브리핑: (종류, 요일(None=매일, 0=월), 시, 분). 30분 전에 만들기 시작하고(batch가 늦을 수 있음) 그 시각 전에는 알리지 않는다.
+# 브리핑: (종류, 요일(None=매일, 0=월), 시, 분). 60분 전에 만들기 시작하고(아침 판이 06:30 전에 보이게 — 12-22 임무 1112) 그 시각 전에는 알리지 않는다.
 SLOTS = (("morning", None, 7, 0), ("evening", None, 18, 30), ("weekly", 0, 7, 10))
-LEAD_MIN = 30
+LEAD_MIN = 60
 LATE_OK_H = 3                  # 서버가 꺼져 있다 켜지면 3시간 안 놓친 판은 늦게라도 만든다
 PUSH_HOURS = (7, 21)
 MOVED = True                   # 12-21 한톨에 앱 「뉴스」 탭으로 옮김: 화면은 안내만, 알림 안 보냄. 모으기·브리핑은 부품으로 계속 돎
-LOCAL_MODEL = "gemma4:12b"
+LOCAL_MODEL = "qwen3.6:35b-a3b"   # 수집기·한톨에와 같은 모델(mesa에 늘 떠 있는 것 — 다른 모델을 부르면 다시 올림)
 ASK = Path(r"C:\CodexProjects\_shared\ai\ask.py")

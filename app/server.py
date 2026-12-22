@@ -315,12 +315,15 @@ TRANSLATE_EVERY_S = 3600
 
 
 def run_brief(kind: str) -> None:
-    if not _busy.acquire(blocking=False):
-        return
+    _busy.acquire()      # 줄 서서 기다린다: 건너뛰면 그날 다시 시도하지 않아 판이 빠진다(월요일 아침 판 뒤의 주간 판)
     try:
         b = brief.make(kind, polish=brief.call_polish)
         log(f"브리핑 {kind}: {b['made_by']} · 기사 {b['items_in']} · 탭 {len(b['sections'])} · 버림 {b['dropped']}"
             + (f" · ${b['usd']}" if b.get("usd") is not None else "") + (f" · {' / '.join(b['notes'])}" if b["notes"] else ""))
+        if kind == "morning":    # 그림자: 같은 재료로 로컬 모델 판을 따로 만들어 숫자만 쌓는다(보이는 판은 그대로, 바깥 AI 0)
+            t0 = time.time()
+            s = brief.make(kind, ask=brief.no_api, polish=brief.call_polish_local, sub="briefs_local")
+            log(f"그림자(로컬) {kind}: {s['made_by']} · 줄 {sum(len(x['lines']) for x in s['sections'])} · 어색 {s['awkward']} · {time.time() - t0:.0f}초")
     except Exception as e:
         log(f"브리핑 {kind} 실패: {type(e).__name__}: {e}")
     finally:
@@ -387,7 +390,7 @@ def loop() -> None:
 def main() -> None:
     if "--brief" in sys.argv:
         kind = sys.argv[sys.argv.index("--brief") + 1]
-        skip = (lambda t: (None, {}, "로컬 지정")) if "--local" in sys.argv else brief.call_ask   # --local: API 없이(상한 닿은 날 시험용)
+        skip = brief.no_api if "--local" in sys.argv else brief.call_ask   # --local: API 없이(상한 닿은 날 시험용)
         b = brief.make(kind, ask=skip, polish=None if "--local" in sys.argv else brief.call_polish)
         print(json.dumps({k: b[k] for k in ("kind", "made_by", "items_in", "dropped", "notes", "usd")}, ensure_ascii=False))
         return

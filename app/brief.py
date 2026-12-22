@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import config
 from .gather import iso, tab_items
+from news_feed.classifier import _loaded_ctx
 
 KST = timezone(timedelta(hours=9))
 TAB_NAME = dict(config.TABS)
@@ -263,15 +264,54 @@ def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리�
         return a.read_text(encoding="utf-8"), info, ""
 
 
-def call_local(text: str, timeout: float = 1800) -> tuple[str | None, str]:
-    body = json.dumps({"model": config.LOCAL_MODEL, "prompt": text, "stream": False, "format": "json",
-                       "options": {"temperature": 0.3, "num_ctx": 16384}}).encode()
-    req = urllib.request.Request("http://127.0.0.1:11434/api/generate", body, {"Content-Type": "application/json"})
+def call_local(text: str, timeout: float = 900) -> tuple[str | None, str]:
+    """mesa 로컬 모델. 문맥 길이는 지금 떠 있는 값 그대로(다른 값이면 모델을 다시 올려 다른 창이 멈춘다)."""
+    base = "http://127.0.0.1:11434"
+    body = json.dumps({"model": config.LOCAL_MODEL, "prompt": text, "stream": False, "think": False, "format": "json",
+                       "options": {"temperature": 0.3, "num_ctx": _loaded_ctx(base), "num_predict": 8000}}).encode()
+    req = urllib.request.Request(base + "/api/generate", body, {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read()).get("response") or None, ""
     except Exception as e:
         return None, f"로컬 실패: {type(e).__name__}"
+
+
+def local_by_tab(kind: str, lines: list[str], now: datetime, prev: list[str], local) -> tuple[dict | None, str]:
+    """로컬 모델은 탭 하나씩 부른다. 150줄을 한 번에 주면 칸을 빼먹고 설명을 베낀다(12-22 실측: 22줄 → 13줄, 경제 칸 없음, 빈 요약 7줄).
+    그 탭 칸만 받고, 앞에서 이미 쓴 기사 번호가 든 줄·핵심 소식은 뺀다(같은 사건이 칸마다 겹침). 한 줄 요약은 경제 칸 것을 먼저.
+    (합친 답 또는 None, 실패 까닭)"""
+    out: dict = {"sections": [], "top3": [], "signals": [], "one_line": ""}
+    why, used, top_used = "", set(), set()
+
+    def fresh(items, key: str, seen: set) -> list[dict]:
+        keep = []
+        for it in items if isinstance(items, list) else []:
+            rs = {str(x) for x in (it.get(key) if isinstance(it.get(key), list) else [it.get(key)])} if isinstance(it, dict) else set()
+            if rs and not rs & seen:
+                seen |= rs
+                keep.append(it)
+        return keep
+
+    for tab in config.TAB_KEYS:
+        part = [ln for ln in lines if f"] ({tab}) " in ln[:len(tab) + 12]]
+        if not part:
+            continue
+        ans, w = local(prompt(kind, part, now, prev) + f"\n\n이번에는 {tab} 탭 하나만 만들어라(다른 탭 금지). 글에 기사 번호를 쓰지 마라(번호는 r 칸에만).")
+        v = parse_json(ans or "")
+        if not v:
+            why = w or "로컬 답을 못 읽음"
+            continue
+        for s in v.get("sections") or []:
+            if isinstance(s, dict) and s.get("tab") == tab and (ls := fresh(s.get("lines"), "r", used)):
+                out["sections"].append({**s, "lines": ls})
+        out["top3"] += fresh(v.get("top3"), "r", top_used)[:1]
+        out["signals"] += (v.get("signals") or []) if tab == "ai" else []
+        if v.get("one_line") and (tab == "econ" or not out["one_line"]):
+            out["one_line"] = v["one_line"]
+        if kind == "weekly":
+            out["next_watch"] = out.get("next_watch", []) + (v.get("next_watch") or [])[:1]
+    return (out if out["sections"] else None), why
 
 
 POLISH_RULES = """아래 JSON의 글을 자연스러운 한국 신문 문장으로 다듬어라. 뜻·숫자·사실은 그대로, 새 사실은 더하지 마라.
@@ -298,6 +338,16 @@ def _texts(out: dict) -> dict[str, str]:
 
 def call_polish(text: str) -> tuple[str | None, dict, str]:
     return call_ask(text, feature="한숨에_다듬기", max_tokens=6000, model="sonnet")
+
+
+def no_api(text: str) -> tuple[None, dict, str]:
+    """바깥 AI를 부르지 않는 ask 자리(로컬만으로 만들 때)."""
+    return None, {}, "로컬 지정"
+
+
+def call_polish_local(text: str) -> tuple[str | None, dict, str]:
+    ans, why = call_local(text)
+    return ans, {}, why
 
 
 def _flagged(texts: dict[str, str]) -> dict[str, str]:
@@ -410,7 +460,8 @@ def titles_only(refs: dict[int, dict]) -> dict:
 
 
 def make(kind: str, now: datetime | None = None, data: Path | None = None, events: Path | None = None,
-         ask=call_ask, local=call_local, polish=None) -> dict:
+         ask=call_ask, local=call_local, polish=None, sub: str = "briefs") -> dict:
+    """sub = 판을 둘 폴더. "briefs" 가 화면·한톨에가 읽는 진짜 판, 다른 이름은 그림자(숫자만 쌓고 어디에도 안 보임)."""
     now = now or datetime.now(timezone.utc)
     data = data or config.DATA
     refs, lines = collect_input(kind, now, data, events)
@@ -424,11 +475,11 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
             result, made_by = v, "haiku"
         else:
             notes.append(why or "haiku 답을 못 읽음")
-            ans, why = local(text)
-            if ans and (v := parse_json(ans)):
+            v, why = local_by_tab(kind, lines, now, pv[1], local)
+            if v:
                 result, made_by = v, "로컬 " + config.LOCAL_MODEL
-            else:
-                notes.append(why or "로컬 답을 못 읽음")
+            if why:
+                notes.append(why)
     out, dropped = clean(result, refs, kind, pv) if result else (titles_only(refs), 0)
     if result and not out["sections"]:                 # 모델 답이 검사를 하나도 못 넘으면 제목만
         notes.append("모든 줄이 검사에서 빠짐")
@@ -444,12 +495,12 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
     b = {"kind": kind, "name": SPEC[kind][3], "day": day, "made_at": iso(now), "made_by": made_by,
          "usd": cost.get("usd"), "items_in": len(refs), "dropped": dropped, "awkward": awkward_count(out),
          "notes": notes, **out}
-    d = data / "briefs"
+    d = data / sub
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / f"{day}-{kind}.tmp"
     tmp.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(d / f"{day}-{kind}.json")
-    if kind == "morning" and b.get("signals"):
+    if kind == "morning" and b.get("signals") and sub == "briefs":
         export_signals(b, data)
     return b
 
@@ -512,7 +563,7 @@ def has(day: str, kind: str, data: Path | None = None) -> bool:
 
 
 def due(now: datetime, data: Path | None = None) -> list[str]:
-    """지금 만들어야 할 판(30분 전부터, 3시간 늦게까지, 아직 없는 것)."""
+    """지금 만들어야 할 판(LEAD_MIN분 전부터, 3시간 늦게까지, 아직 없는 것)."""
     k = now.astimezone(KST)
     out = []
     for kind, wd, h, m in config.SLOTS:
