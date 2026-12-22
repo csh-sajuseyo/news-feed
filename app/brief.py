@@ -11,8 +11,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.request
+from collections import Counter
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from . import config
@@ -299,7 +302,7 @@ def local_by_tab(kind: str, lines: list[str], now: datetime, prev: list[str], lo
             continue
         ans, w = local(prompt(kind, part, now, prev) + f"\n\n이번에는 {tab} 탭 하나만 만들어라(다른 탭 금지). 글에 기사 번호를 쓰지 마라(번호는 r 칸에만).")
         v = parse_json(ans or "")
-        if not v:
+        if not v or any(not isinstance(v.get(k) or [], list) for k in ("sections", "top3", "signals", "next_watch")):
             why = w or "로컬 답을 못 읽음"
             continue
         for s in v.get("sections") or []:
@@ -322,6 +325,22 @@ POLISH_RULES = """아래 JSON의 글을 자연스러운 한국 신문 문장으�
 - 키와 개수는 그대로. 값만 고쳐 JSON 하나로, 설명·코드 울타리 없이 답하라.
 
 """
+
+
+_NUMBER = re.compile(r"([-−▼▲△▽$€¥£₩]?)(\d[\d,]*(?:\.\d+)?)(?:\s*(퍼센트포인트|%\s?포인트|%p|퍼센트|%"
+                     r"|[십백천만억조]+여?\s*(?:달러|원|엔|유로|위안|파운드|명|건|개|가구)?|달러|원|엔|유로|위안|파운드"
+                     r"|개월|개국|개사|개|시간|시|분기|분|초|주년|주|년|월|일|달|세대|세|명|가구|건|곳|배럴|배|차례|차|회|호|층|채|대|척)"
+                     r"|([A-Za-z]+|[가-힣]))?")
+_AFTER = set("은는이가을를의에로와과도으까부보라였인며고")    # 숫자 바로 뒤 조사 첫 글자 — 단위가 아님
+
+
+def numbers(s: str) -> Counter:
+    """글 속 숫자와 단위(쉼표·띄어쓰기·「퍼센트/%」 같은 쓰는 꼴 차이는 없앰)."""
+    out: Counter = Counter()
+    for sign, n, unit, other in _NUMBER.findall(s):
+        u = re.sub(r"\s", "", unit or ("" if other in _AFTER else other)).replace("퍼센트", "%").replace("%포인트", "%p")
+        out[sign.replace("−", "-"), Decimal(n.replace(",", "")).normalize(), u] += 1
+    return out
 
 
 def _texts(out: dict) -> dict[str, str]:
@@ -361,8 +380,8 @@ def _flagged(texts: dict[str, str]) -> dict[str, str]:
 
 
 def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
-    """초안 글을 Sonnet으로 다듬는다. 키 모양이 같고 VAGUE·베낀 줄이 아닌 값만 받는다. 뒤에도 문체 검사에 걸린 글만 한 번 더. (바꾼 수, 비용, 실패 까닭)"""
-    src, total, usd, why, hint = _texts(out), 0, None, "", ""
+    """초안 글을 Sonnet으로 다듬는다. 키 모양이 같고 VAGUE·베낀 줄이 아니며 숫자·단위가 그대로인 값만 받는다. 뒤에도 문체 검사에 걸린 글만 한 번 더. (바꾼 수, 비용, 실패 까닭)"""
+    src, total, usd, why, hint, moved = _texts(out), 0, None, "", "", 0
     for rnd in range(2):
         if not src:
             break
@@ -376,6 +395,8 @@ def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
         new = {k: re.sub(r"\s+", " ", str(v[k])).strip() for k in src if isinstance(v.get(k), str)}
         ok = {k: x for k, x in new.items() if x and x != src[k] and len(x) <= len(src[k]) * 1.4 + 10
               and not vague(x) and not copied(x, titles) and "독자" not in x}
+        same = {k: x for k, x in ok.items() if numbers(x) == numbers(src[k])}
+        moved, ok = moved + len(ok) - len(same), same
         for k, x in ok.items():
             if k == "one_line":
                 out["one_line"] = x
@@ -394,6 +415,8 @@ def apply_polish(out: dict, polish, titles: list[str]) -> tuple[int, dict, str]:
         hint = "아래 글은 다듬은 뒤에도 문체 검사에 걸렸다. 걸린 규칙: " + "; ".join(f"{k}={r}" for k, r in bad.items()) + ". 그 점을 고쳐 다시 써라.\n"
         why = ""
     _blank_flagged(out)
+    if moved:
+        why = " / ".join(x for x in (why, f"숫자가 달라져 {moved}곳은 다듬기 전 글") if x)
     return total, ({"usd": usd} if usd is not None else {}), why
 
 
@@ -480,7 +503,11 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
                 result, made_by = v, "로컬 " + config.LOCAL_MODEL
             if why:
                 notes.append(why)
-    out, dropped = clean(result, refs, kind, pv) if result else (titles_only(refs), 0)
+    try:
+        out, dropped = clean(result, refs, kind, pv) if result else (titles_only(refs), 0)
+    except (TypeError, AttributeError, ValueError, KeyError) as e:      # 답이 JSON 이지만 꼴이 틀림(칸이 숫자 등)
+        notes.append(f"답 꼴이 틀림: {type(e).__name__}")
+        result, made_by, out, dropped = None, "제목만", titles_only(refs), 0
     if result and not out["sections"]:                 # 모델 답이 검사를 하나도 못 넘으면 제목만
         notes.append("모든 줄이 검사에서 빠짐")
         out, made_by = titles_only(refs), "제목만"
@@ -652,6 +679,8 @@ def translate(data: Path | None = None, events: Path | None = None, now: datetim
 
 
 # ── 「쉽게 풀어 줘」 ─────────────────────────────────────────────────────
+_explain_lock = threading.Lock()
+_explaining: Counter = Counter()     # 날짜마다 지금 묻는 중인 수(상한 셈에 넣는다)
 EXPLAIN_DAILY_CAP = 20      # 하루에 새로 AI에 묻는 수(같은 글은 저장해 둔 풀이를 다시 보여 주니 세지 않음)
 
 
@@ -659,30 +688,41 @@ def explain(text: str, data: Path | None = None, ask=None, today: str | None = N
     """어려운 줄을 쉬운 말 3줄로. (풀이, 못 한 까닭). 한 번 푼 글은 저장해 두고 다시 묻지 않는다."""
     path = (data or config.DATA) / "explain.json"
     day = today or datetime.now(timezone(timedelta(hours=9))).date().isoformat()
-    try:
-        st = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        st = {}
-    if st.get("day") != day:
-        st = {"day": day, "n": 0, "done": {}}
+
+    def load() -> dict:
+        try:
+            st = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            st = {}
+        return st if st.get("day") == day else {"day": day, "n": 0, "done": {}}
+
     key = hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
-    if key in st["done"]:
-        return st["done"][key], ""
-    if st["n"] >= EXPLAIN_DAILY_CAP:
-        return None, "오늘 풀이는 여기까지예요. 내일 다시 눌러 주세요"
+    with _explain_lock:
+        st = load()
+        if key in st["done"]:
+            return st["done"][key], ""
+        if st["n"] + _explaining[day] >= EXPLAIN_DAILY_CAP:
+            return None, "오늘 풀이는 여기까지예요. 내일 다시 눌러 주세요"
+        _explaining[day] += 1
     q = ("아래 뉴스 글에서 어려운 말(경제·금융·기술 용어)을 모르는 사람도 알게 풀어 쓴다. "
          "딱 3줄, 한 줄에 한 문장, 일상에서 쓰는 쉬운 말로. 줄 앞에 기호·번호·별표를 붙이지 않는다. 글에 없는 사실은 보태지 않는다.\n\n" + text[:1200])
-    ans, _cost, why = (ask or call_ask)(q, timeout=120, feature="한숨에_쉽게풀기", max_tokens=300)
-    lines = [re.sub(r"^[\s\-*•\d.)]+", "", x).replace("**", "").strip() for x in (ans or "").splitlines()]
-    lines = [x for x in lines if x][:3]
-    if not lines:
-        return None, "풀이를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요"
-    out = "\n".join(lines)
-    st["n"] += 1
-    st["done"][key] = out
+    out = ""
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
-    return out, ""
+        ans, _cost, why = (ask or call_ask)(q, timeout=120, feature="한숨에_쉽게풀기", max_tokens=300)
+        lines = [re.sub(r"^[\s\-*•\d.)]+", "", x).replace("**", "").strip() for x in (ans or "").splitlines()]
+        out = "\n".join([x for x in lines if x][:3])
+    finally:
+        with _explain_lock:
+            _explaining[day] -= 1
+            if out:
+                st = load()                  # 묻는 동안 다른 풀이가 저장됐을 수 있다
+                st["n"] += 1
+                st["done"][key] = out
+                try:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = path.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+                    tmp.replace(path)
+                except OSError:
+                    pass
+    return (out, "") if out else (None, "풀이를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요")

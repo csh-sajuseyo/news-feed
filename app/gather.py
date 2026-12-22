@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from news_feed.budget import KST
 from news_feed.sources import Fetcher
 from news_feed.store import read_tail
 
@@ -56,8 +57,8 @@ def gather(fetcher: Fetcher | None = None, data: Path | None = None, now: dateti
     with LOCK:
         kept = read_tail(f, MAX_LINES)
     seen = {r.get("id"): r.get("title") for r in kept}      # 뒤 줄이 앞 줄을 덮음 = 지금 제목
-    today = iso(now)[:10]
-    per = Counter(r.get("source") for r in kept if (r.get("collected_at") or "")[:10] == today)
+    today = iso(now.astimezone(KST).replace(hour=0, minute=0, second=0, microsecond=0))      # 한국 날짜로 오늘 0시
+    per = Counter(r.get("source") for r in kept if (r.get("collected_at") or "") >= today)
     for feed in config.APP_FEEDS:
         if _host(feed.url) == last_host:
             sleep(3)                                     # 같은 주인에게는 띄워서

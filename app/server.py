@@ -312,12 +312,16 @@ def bind(port: int = config.PORT, tries: int = 10, gap: float = 2.0, sleep=time.
 
 _busy = threading.Lock()
 TRANSLATE_EVERY_S = 3600
+BRIEF_TRIES, BRIEF_RETRY_MIN = 3, 15      # 예외로 끝난 판은 15분 뒤 다시, 하루 세 번까지(부를 때마다 돈이 든다)
 
 
-def run_brief(kind: str) -> None:
+def run_brief(kind: str) -> bool:
+    """보이는 판을 만들었으면 True."""
+    ok = False
     _busy.acquire()      # 줄 서서 기다린다: 건너뛰면 그날 다시 시도하지 않아 판이 빠진다(월요일 아침 판 뒤의 주간 판)
     try:
         b = brief.make(kind, polish=brief.call_polish)
+        ok = True
         log(f"브리핑 {kind}: {b['made_by']} · 기사 {b['items_in']} · 탭 {len(b['sections'])} · 버림 {b['dropped']}"
             + (f" · ${b['usd']}" if b.get("usd") is not None else "") + (f" · {' / '.join(b['notes'])}" if b["notes"] else ""))
         if kind == "morning":    # 그림자: 같은 재료로 로컬 모델 판을 따로 만들어 숫자만 쌓는다(보이는 판은 그대로, 바깥 AI 0)
@@ -328,6 +332,7 @@ def run_brief(kind: str) -> None:
         log(f"브리핑 {kind} 실패: {type(e).__name__}: {e}")
     finally:
         _busy.release()
+    return ok
 
 
 _tr_busy = threading.Lock()
@@ -348,7 +353,12 @@ def run_translate() -> None:
 
 def loop() -> None:
     last_gather = last_tr = 0.0
-    tried: set[tuple[str, str]] = set()
+    tried: dict[tuple[str, str], tuple[int, datetime | None]] = {}      # 판: (시도 수, 다시 할 시각 — None 은 도는 중이거나 끝남)
+
+    def work(kind: str, key: tuple[str, str], n: int) -> None:
+        if not run_brief(kind):
+            tried[key] = (n, datetime.now(timezone.utc) + timedelta(minutes=BRIEF_RETRY_MIN))
+
     while True:
         now = datetime.now(timezone.utc)
         if time.time() - last_gather >= config.GATHER_EVERY_MIN * 60:
@@ -367,9 +377,10 @@ def loop() -> None:
             day = now.astimezone(brief.KST).date().isoformat()
             for kind, redo in [(k, "") for k in brief.due(now)] + [(k, "-다시") for k in brief.redo_due(now)]:
                 key = (day, kind + redo)
-                if key not in tried:                     # 같은 판은 하루 한 번만 시도
-                    tried.add(key)
-                    threading.Thread(target=run_brief, args=(kind,), daemon=True).start()
+                n, at = tried.get(key, (0, now))
+                if at and now >= at and n < BRIEF_TRIES:      # 같은 판은 하루 한 번, 예외로 끝났을 때만 다시
+                    tried[key] = (n + 1, None)
+                    threading.Thread(target=work, args=(kind, key, n + 1), daemon=True).start()
         except Exception as e:
             log(f"브리핑 시계 실패: {type(e).__name__}: {e}")
         if config.MOVED:                                     # 아침 알림은 한톨에가 보낸다

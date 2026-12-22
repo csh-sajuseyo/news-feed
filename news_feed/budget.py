@@ -2,14 +2,20 @@
 
 Before each call the caller asks `allows(...)` with the worst case (max_tokens fully used);
 the call is skipped if it could push the day past the cap, so actual spend never exceeds it.
+
+A damaged ledger is not "nothing spent": the file is kept next to the ledger (cost_ledger.json.broken-*) and
+paid calls stop until the next KST day. Free (local) models go on.
 """
 from __future__ import annotations
 
 import json
+import logging
+import shutil
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+log = logging.getLogger("news_feed.budget")
 KST = timezone(timedelta(hours=9))
 
 # USD per 1M tokens (Anthropic first-party API list prices, prompts <= 100K tokens).
@@ -49,7 +55,7 @@ class DailyBudget:
         self.path = path
         self.cap = cap_usd
         self.model = model  # default model for calls that don't name one
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.shared = None  # AI+ shared ledger (ailedger.SharedLedger); every call is copied there too
 
     @staticmethod
@@ -57,10 +63,27 @@ class DailyBudget:
         return datetime.now(KST).date().isoformat()  # day boundary = 00:00 KST
 
     def _load(self) -> dict:
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
-            return {}
+        with self._lock:
+            try:
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                for d in data.values():
+                    float(d["usd"])
+                return data
+            except FileNotFoundError:
+                return {}
+            except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                aside = self.path.with_name(f"{self.path.name}.broken-{datetime.now(KST):%Y%m%d-%H%M%S}")
+                log.error("cost ledger damaged (%s): kept as %s, paid calls stopped for today", type(exc).__name__, aside.name)
+                shutil.copy2(self.path, aside)  # if this fails it raises: no call is made without a ledger
+                data = {self.today(): {**_empty(), "broken": aside.name}}
+                self._save(data)
+                return data
+
+    def _save(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(self.path)
 
     def day(self, date: str | None = None) -> dict:
         return {**_empty(), **self._load().get(date or self.today(), {})}
@@ -82,7 +105,13 @@ class DailyBudget:
     def allows(self, est_input_tokens: int, max_output_tokens: int, model: str | None = None,
                reserve: float = 0.0) -> bool:
         """True only if even a worst-case call stays within today's cap (minus `reserve`)."""
-        return self.spent() + self.worst_case(est_input_tokens, max_output_tokens, model) <= self.cap - reserve
+        return self.fits(self.worst_case(est_input_tokens, max_output_tokens, model), reserve)
+
+    def fits(self, worst_usd: float, reserve: float = 0.0) -> bool:
+        day = self.day()
+        if worst_usd > 0 and day.get("broken"):  # today's real spend is unknown
+            return False
+        return float(day["usd"]) + worst_usd <= self.cap - reserve
 
     def record(self, usage, model: str | None = None, purpose: str = "classify", batch: bool = False) -> float:
         model = model or self.model
@@ -98,10 +127,7 @@ class DailyBudget:
             m["usd"] = round(m["usd"] + cost, 8)
             m["calls"] += 1
             data[self.today()] = d
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            tmp.replace(self.path)
+            self._save(data)
         if self.shared is not None:
             try:
                 self.shared.append(purpose, model, usage, cost, batch)

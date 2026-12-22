@@ -113,6 +113,16 @@ def _load_json(path: Path, default):
         return default
 
 
+def _cut_tail(path: Path) -> bool:
+    """True if the last write stopped mid-line (the next row must not be glued to it)."""
+    try:
+        with path.open("rb") as fh:
+            fh.seek(-1, os.SEEK_END)
+            return fh.read(1) != b"\n"
+    except OSError:  # missing or empty
+        return False
+
+
 class Collector:
     def __init__(self, cfg: dict, data_dir: Path = DATA, backfill_hours: float = 24.0,
                  fetcher: Fetcher | None = None, classifier: Classifier | None = None,
@@ -361,21 +371,31 @@ class Collector:
                     slow[job.__name__] = f"error:{type(exc).__name__}"
         items, status = self.fetcher.collect(only)
         new: list[RawItem] = []
-        skipped_old = 0
+        skipped_old = item_errors = 0
+        done: set[str] = set()  # becomes "seen" only after the rows are on disk
         for it in items:
-            if it.id in self.seen.ids:
+            try:
+                if it.id in self.seen.ids or it.id in done:  # same id can appear twice in one poll (a Binance notice in two catalogs)
+                    continue
+                fresh = self._fresh(it, now)
+            except (TypeError, ValueError) as exc:  # one bad date or address must not stop the others
+                item_errors += 1
+                log.warning("item skipped (%s): %s %r", type(exc).__name__, it.source, it.url)
                 continue
-            self.seen.ids.add(it.id)
-            if self._fresh(it, now):
+            done.add(it.id)
+            if fresh:
                 new.append(it)
             else:
                 skipped_old += 1
-        # same id can appear twice in one poll (e.g. a Binance notice in two catalogs)
-        uniq = list({it.id: it for it in new}.values())
+        uniq = new
         for it in uniq:  # feed full text: memory only, used by the summariser instead of reading the page
             raw = it.extra.get("rss_html")
             if raw:
-                txt = extract_text(raw) or clean_text(raw, 3000)
+                try:
+                    txt = extract_text(raw) or clean_text(raw, 3000)
+                except Exception as exc:  # paywalled or broken feed text: keep the title and link, no text
+                    log.info("feed text skipped (%s): %s", type(exc).__name__, it.url)
+                    continue
                 if len(txt) >= 600:
                     self.rss_text[it.id] = txt[:3000]
         while len(self.rss_text) > RSS_TEXT_KEEP:
@@ -386,9 +406,15 @@ class Collector:
         else:
             self.classifier.reserve = self._reserve(now)
             uniq.sort(key=lambda it: rule_tag(it.title) == "NONE")  # 상한에 닿아도 중요한 것부터 판단
-            ai, cost, stop = self.classifier.classify(uniq)
+            try:
+                ai, cost, stop = self.classifier.classify(uniq)
+            except Exception as exc:  # articles are saved unlabelled; relabel() retries them
+                ai, cost, stop = {}, 0.0, f"{type(exc).__name__}: {str(exc)[:160]}"
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        with self.events_path.open("a", encoding="utf-8") as fh:
+        cut = _cut_tail(self.events_path)
+        with self.events_path.open("a", encoding="utf-8", errors="replace") as fh:  # a broken letter becomes "?"
+            if cut:
+                fh.write("\n")
             for it in uniq:
                 row = {
                     "id": it.id,
@@ -410,6 +436,7 @@ class Collector:
                     **({} if it.id in ai else {"coins": rule_coins(it.title)}),
                 }
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        self.seen.ids |= done
         self.seen.save()
 
         try:
@@ -439,7 +466,7 @@ class Collector:
                 market = f"error:{type(exc).__name__}"
         summary = {
             "at": now.isoformat(timespec="seconds"), "only": sorted(only) if only else None, "sources": status, "slow": slow or None,
-            "new": len(uniq), "skipped_old": skipped_old, "classified": len(ai), "cost_usd": round(cost, 6),
+            "new": len(uniq), "skipped_old": skipped_old, "item_errors": item_errors, "classified": len(ai), "cost_usd": round(cost, 6),
             "spent_today_usd": round(self.budget.spent(), 6), "classify_stopped": stop,
             "relabel": relabel, "summarize": summ, "brief": brief, "weekly": weekly, "feed": feed,
             "market_events": market,
