@@ -2,6 +2,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from news_feed.brief import Briefer, build_inputs, slot_due, unverified_numbers
 from news_feed.budget import DailyBudget
 from news_feed.collector import Collector
@@ -100,6 +102,12 @@ BINANCE_24H = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch, tmp_path):
+    monkeypatch.setattr("news_feed.macro.FRED_GAP", 0)
+    monkeypatch.setattr("news_feed.macro.FRED_KEY_FILE", tmp_path / "fred_api_key.key")  # never the real key
+
+
 class FakeHttp:
     """Binance main host fails (mirror answers), FRED serves daily series, ECB serves FX."""
     def __init__(self, ecb_ok=True):
@@ -116,6 +124,8 @@ class FakeHttp:
             if not self.ecb_ok:
                 raise IOError("down")
             return FakeResp(ECB_XML)
+        if "treasury.gov" in url:
+            return FakeResp('Date,"1 Mo","10 Yr"\n11/14/2026,4.3,5.02\n11/13/2026,4.3,4.98\n')
         return FakeResp("observation_date,X\n2026-11-12,120.0\n2026-11-13,.\n2026-11-14,121.2\n")
 
     def text(self, url, accept=None, **kw):
@@ -130,7 +140,8 @@ def test_markets_real_names_dates_and_crypto():
     assert m["xlm"]["change_basis"] == "24시간 변화"
     assert st["nasdaq"] == "ok:FRED" and m["nasdaq"]["label"] == "나스닥 종합지수(11/14 종가)"
     assert m["usd_broad"]["label"] == "달러(무역가중 광의지수)(11/14 기준)"
-    assert m["us10y"]["change_pp"] == 1.2  # 120.0 -> 121.2 in this fake series
+    assert m["us10y"]["value"] == 5.02 and m["us10y"]["change_pp"] == 0.04 and m["us10y"]["as_of"] == "2026-11-14"
+    assert st["us10y"] == "ok:Treasury"
     assert m["usdkrw"]["source"] == "ECB" and m["usdkrw"]["value"] == 1400.0 and m["usdkrw"]["prev"] == 1390.0
     for v in m.values():  # never call these futures / DXY
         assert "선물" not in v["label"] and "DXY" not in v["label"]
@@ -143,6 +154,108 @@ def test_markets_real_names_dates_and_crypto():
 def test_markets_usdkrw_falls_back_to_fred():
     m, st = fetch_markets(FakeHttp(ecb_ok=False))
     assert st["usdkrw"] == "ok:FRED" and m["usdkrw"]["label"].startswith("원/달러 환율(연준 H.10)")
+
+
+def test_fred_failure_is_asked_once_and_skippable():
+    class Down(FakeHttp):
+        def get(self, url, *a, **kw):
+            r = super().get(url, *a, **kw)
+            if "stlouisfed" in url:
+                raise TimeoutError
+            return r
+    f = Down()
+    m, st = fetch_markets(f)
+    assert sum("stlouisfed" in u for u in f.urls) == 1
+    assert st["wti"] == st["sp500"] == "error:fred TimeoutError" and st["us10y"] == "ok:Treasury"
+    f = FakeHttp()
+    m, st = fetch_markets(f, fred=False)
+    assert not any("stlouisfed" in u for u in f.urls)
+    assert st["sp500"] == "wait:FRED"  # still in status, so the collector keeps the last value
+
+
+def test_collector_keeps_last_fred_value_between_asks(tmp_path, monkeypatch):
+    from news_feed import collector as c
+    asked = []
+
+    def fake(f, fred=True):
+        asked.append(fred)
+        return ({"btc": {"value": 1.0}, **({"sp500": {"value": 7.0}} if fred else {})},
+                {"btc": "ok:Binance", "sp500": "ok:FRED" if fred else "wait:FRED"})
+    monkeypatch.setattr(c, "fetch_markets", fake)
+    col = c.Collector.__new__(c.Collector)
+    col.data_dir, col.fetcher, col.markets, col._next_markets, col._next_fred = tmp_path, None, {}, 0.0, 0.0
+    col._fred_key = ""
+    col.refresh_markets()
+    col._next_markets = 0.0
+    col.refresh_markets()
+    assert asked == [True, False] and col.markets["sp500"]["value"] == 7.0
+    # the key file appears while running: asked at the next round, then every 6 hours again
+    (tmp_path / "fred_api_key.key").write_text(FAKE_KEY, encoding="utf-8")
+    for _ in range(2):
+        col._next_markets = 0.0
+        col.refresh_markets()
+    assert asked == [True, False, True, False]
+
+
+FAKE_KEY = "fake0key1" * 3 + "abcde"
+
+
+def _http(status, body):
+    """A real requests session with a fake wire, so errors carry the address exactly as in real life."""
+    import requests
+    from news_feed.sources import Fetcher
+    sent = []
+
+    class Wire(requests.adapters.BaseAdapter):
+        def send(self, request, **kw):
+            sent.append(request.url)
+            if status is None:
+                raise requests.ConnectionError(f"Max retries exceeded with url: {request.url}")
+            r = requests.Response()
+            r.status_code, r._content, r.url, r.request = status, body.encode(), request.url, request
+            return r
+
+        def close(self):
+            pass
+    s = requests.Session()
+    s.mount("https://", Wire())
+    return Fetcher(session=s), sent
+
+
+def test_fred_api_is_used_when_the_key_file_exists(tmp_path):
+    (tmp_path / "fred_api_key.key").write_bytes(b"\xef\xbb\xbf" + FAKE_KEY.encode() + b"\r\n")
+    f, sent = _http(200, json.dumps({"observations": [
+        {"date": "2026-11-12", "value": "120.0"}, {"date": "2026-11-13", "value": "."},
+        {"date": "2026-11-14", "value": "121.2"}]}))
+    m, st = fetch_markets(f)
+    assert st["sp500"] == st["wti"] == "ok:FRED"
+    assert m["sp500"]["value"] == 121.2 and m["sp500"]["prev"] == 120.0 and m["sp500"]["as_of"] == "2026-11-14"
+    fred = [u for u in sent if "stlouisfed" in u]
+    assert fred and all(u.startswith("https://api.stlouisfed.org/") and f"api_key={FAKE_KEY}" in u for u in fred)
+    assert FAKE_KEY not in json.dumps([m, st])
+
+
+@pytest.mark.parametrize("status,why", [(400, "HTTP 400"), (302, "JSONDecodeError"), (None, "ConnectionError")])
+def test_fred_key_never_shows_in_errors(tmp_path, caplog, status, why):
+    import traceback
+    from news_feed.macro import FRED_SERIES, fred_latest
+    caplog.set_level("DEBUG")
+    (tmp_path / "fred_api_key.key").write_text(FAKE_KEY, encoding="utf-8")
+    f, sent = _http(status, "no")
+    with pytest.raises(RuntimeError) as e:
+        fred_latest(f, *FRED_SERIES[1])
+    assert FAKE_KEY in sent[0]  # it really was in the address
+    assert FAKE_KEY not in "".join(traceback.format_exception(e.value)) and e.value.__context__ is None
+    m, st = fetch_markets(f)
+    assert st["sp500"] == f"error:fred {why}" and FAKE_KEY not in json.dumps([m, st]) + caplog.text
+
+
+def test_fred_wrong_file_is_not_sent(tmp_path):
+    (tmp_path / "fred_api_key.key").write_text("sk-some-other-secret", encoding="utf-8")
+    f, sent = _http(200, "{}")
+    _, st = fetch_markets(f)
+    assert not any("stlouisfed" in u for u in sent)
+    assert "not a 32-character" in st["sp500"] and "some-other" not in json.dumps(st)
 
 
 def test_slot_due():

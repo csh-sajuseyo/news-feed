@@ -70,7 +70,7 @@ We store only the headline, a short description (≤ 240 chars) and the link —
 | `usdkrw` | 원/달러 환율(ECB 기준환율 환산) | ECB euro reference rates XML (`eurofxref-hist-90d.xml`): KRW per USD = (KRW per EUR) ÷ (USD per EUR) | same day, ~16:00 CET |
 | ↳ fallback | 원/달러 환율(연준 H.10) | FRED `DEXKOUS` | weekly update |
 | `usd_broad` | 달러(무역가중 광의지수) | FRED `DTWEXBGS` | weekly update, daily values |
-| `us10y` | 미 국채 10년 금리 | FRED `DGS10` | 1 business day late |
+| `us10y` | 미 국채 10년 금리 | U.S. Treasury daily par yield curve CSV (`home.treasury.gov`, 10 Yr) | same business day |
 | `sp500` | S&P500 지수 (종가) | FRED `SP500` | 1 business day late |
 | `nasdaq` | 나스닥 종합지수 (종가) | FRED `NASDAQCOM` | 1 business day late |
 | `wti` | WTI 유가(현물) | FRED `DCOILWTICO` | several days late (EIA weekly) |
@@ -84,4 +84,11 @@ Why:
 - **Binance** public market data needs no key and the API is meant for programs; BTC/XLM are what the user holds.
 - **ECB** reference rates are official, published as a machine-readable XML for reuse with attribution, and arrive the
   same day (FRED's KRW series is updated weekly). ECB's site was already reachable from the PC.
+- **FRED is asked every 6 hours, 1 s apart** (2026-12-22). Since 2026-12-18 it refuses, and since 12-20 it hangs on, our
+  `User-Agent` only (another client name on the same PC gets 200). We had asked five daily series every 15 minutes with no
+  gap, against its `Crawl-delay: 1`. We do **not** change our name to get around it; the proper way in is its API with a
+  free key: when `%USERPROFILE%\HanAI\fred_api_key.key` exists we use `api.stlouisfed.org` (noticed within 15 minutes,
+  no restart). Until then `usd_broad`, `sp500`, `nasdaq`, `wti` keep their last value with its date. The key travels in
+  the address, so FRED errors are written only as a code or a type name.
+- This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
 - **FRED** (Federal Reserve Bank of St. Louis): official, very stable, key-less CSV download intended for reuse.
