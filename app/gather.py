@@ -23,7 +23,7 @@ from . import config
 
 LOCK = threading.Lock()
 KEEP_DAYS = 8
-MAX_LINES = 20000
+ALL = 10**6                      # 읽을 줄 수(사실상 전부) — 지우는 기준은 날짜(KEEP_DAYS)
 UNDATED_MAX = 5                  # 날짜 없는 피드는 한 번에 앞(최신) 5건만
 
 
@@ -55,7 +55,7 @@ def gather(fetcher: Fetcher | None = None, data: Path | None = None, now: dateti
     new: list[dict] = []
     last_host = ""
     with LOCK:
-        kept = read_tail(f, MAX_LINES)
+        kept = read_tail(f, ALL)
     seen = {r.get("id"): r.get("title") for r in kept}      # 뒤 줄이 앞 줄을 덮음 = 지금 제목
     today = iso(now.astimezone(KST).replace(hour=0, minute=0, second=0, microsecond=0))      # 한국 날짜로 오늘 0시
     per = Counter(r.get("source") for r in kept if (r.get("collected_at") or "") >= today)
@@ -90,19 +90,25 @@ def gather(fetcher: Fetcher | None = None, data: Path | None = None, now: dateti
             with f.open("a", encoding="utf-8", newline="\n") as h:
                 for r in new:
                     h.write(json.dumps(r, ensure_ascii=False) + "\n")
-        _trim(f)
+        _trim(f, now)
     return status
 
 
-def _trim(f: Path) -> None:
-    rows = read_tail(f, MAX_LINES + 1)
-    if len(rows) <= MAX_LINES:
+def _trim(f: Path, now: datetime) -> None:
+    """모은 지 KEEP_DAYS 넘은 줄을 지운다. 하루치가 쌓였을 때만 새로 쓴다(모을 때마다 파일을 통째로 쓰지 않게)."""
+    rows = read_tail(f, ALL)
+    if not rows or (rows[0].get("collected_at") or "") >= iso(now - timedelta(days=KEEP_DAYS + 1)):
         return
+    since = iso(now - timedelta(days=KEEP_DAYS))
     tmp = f.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8", newline="\n") as h:
-        for r in rows[-MAX_LINES // 2:]:
-            h.write(json.dumps(r, ensure_ascii=False) + "\n")
-    os.replace(tmp, f)
+        for r in rows:
+            if (r.get("collected_at") or "") >= since:
+                h.write(json.dumps(r, ensure_ascii=False) + "\n")
+    try:
+        os.replace(tmp, f)
+    except PermissionError:          # 화면 쪽이 읽는 중(윈도우) — 다음 모으기 때 다시
+        pass
 
 
 _events_cache: dict = {"path": None, "offset": 0, "rows": []}
@@ -182,7 +188,7 @@ def tab_items(tab: str, hours: float = 48, limit: int = 60, now: datetime | None
     여러 언론이 쓴 같은 사건은 가장 새 줄 하나로 묶고 다른 언론 줄은 r["others"]에(언론마다 하나). 한 출처는 limit의 30%까지."""
     now = now or now_utc()
     since = iso(now - timedelta(hours=hours))
-    rows = list({r["id"]: r for r in read_tail(items_file(data), MAX_LINES) if r.get("tab") == tab}.values())   # 같은 기사는 뒤 줄(고친 제목)만
+    rows = list({r["id"]: r for r in read_tail(items_file(data), ALL) if r.get("tab") == tab}.values())   # 같은 기사는 뒤 줄(고친 제목)만
     rows += [r for r in event_rows(events) if r["tab"] == tab]
     rows = [{**r, "title": html.unescape(r["title"])} for r in rows]          # 피드에서 &quot; 가 그대로 온 제목(12-15 화면에 날것)
     if tab == "ai":                                                          # IT 종합지의 AI와 상관없는 기사는 AI 칸에서 뺌

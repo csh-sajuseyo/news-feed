@@ -3,11 +3,14 @@ import json
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from app import brief, config, gather, server
+from news_feed import sources
 from news_feed.budget import DailyBudget
 from news_feed.collector import Collector
 from news_feed.sources import RawItem
@@ -277,3 +280,101 @@ def test_daily_source_cap_follows_the_korean_day(tmp_path, monkeypatch):
     assert got(2, 23, 0, 10) == "ok:0"                           # 09:10 — 아직 같은 날
     assert got(3, 23, 14, 50) == "ok:0"                          # 23:50
     assert got(4, 23, 15, 10) == "ok:1"                          # 다음 날 00:10
+
+
+# ── NR-9: 앱 기사 지우기는 줄 수가 아니라 날짜로 ──────────────────────────
+def test_busy_week_keeps_every_recent_article(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "APP_FEEDS", ())
+    now = datetime.now(timezone.utc)
+    f = gather.items_file(tmp_path)
+
+    def put(rows):
+        text = "".join(json.dumps({"id": i, "tab": "world", "source": f"s{i}", "title": f"t{i}", "url": "https://s/1",
+                                   "published_at": gather.iso(at), "collected_at": gather.iso(at)}) + "\n" for i, at in rows)
+        f.write_text(text, encoding="utf-8")
+        return f.read_text(encoding="utf-8").splitlines()
+
+    put([(i, now - timedelta(hours=1)) for i in range(20001)])
+    gather.gather(SimpleNamespace(), data=tmp_path, now=now)
+    assert len(f.read_text(encoding="utf-8").splitlines()) == 20001       # 2만 줄을 넘어도 8일 안이면 그대로
+
+    lines = put([(1, now - timedelta(days=10)), (2, now - timedelta(days=7)), (3, now)])
+    gather.gather(SimpleNamespace(), data=tmp_path, now=now)
+    assert f.read_text(encoding="utf-8").splitlines() == lines[1:]        # 8일 지난 것만 지움
+
+
+def test_trim_blocked_by_a_reader_is_left_for_next_time(tmp_path, monkeypatch):
+    f = tmp_path / "items.jsonl"
+    now = datetime.now(timezone.utc)
+    f.write_text(json.dumps({"id": 1, "collected_at": gather.iso(now - timedelta(days=10))}) + "\n", encoding="utf-8")
+
+    def busy(*a):
+        raise PermissionError
+    monkeypatch.setattr(gather.os, "replace", busy)
+    gather._trim(f, now)
+    assert f.read_text(encoding="utf-8").strip()
+
+
+# ── NR-21: 「너무 자주 묻는다」(429)를 받으면 간격을 늘림 ──────────────────
+class Site:
+    """requests.Session 대신: 부른 횟수를 세고 정한 답을 준다."""
+
+    def __init__(self):
+        self.headers, self.calls, self.code, self.reply = {}, 0, 429, {}
+
+    def get(self, url, **kw):
+        self.calls += 1
+        r = requests.Response()
+        r.status_code, r.url, r._content = self.code, url, b"<rss><channel></channel></rss>"
+        r.headers.update(self.reply)
+        return r
+
+
+@pytest.fixture
+def site(monkeypatch):
+    s, clock = Site(), [1000.0]
+    monkeypatch.setattr(sources.time, "monotonic", lambda: clock[0])
+    f = sources.Fetcher(session=s)
+
+    def poll(after=0):
+        clock[0] += after
+        before = s.calls
+        status = f.collect({"CoinDesk"})[1]
+        return s.calls - before, status
+    s.poll = poll
+    return s
+
+
+def test_429_waits_longer_each_time_and_resets_after_success(site):
+    asked = [site.poll(300)[0] for _ in range(288)]                       # 하루, 5분마다
+    assert asked[:7] == [1, 0, 1, 0, 0, 0, 1]                             # 10분, 20분, 그 뒤 30분
+    assert 45 <= sum(asked) <= 50                                         # 전에는 288번
+    site.code = 200
+    assert site.poll(1800)[1] == {"CoinDesk": "ok:0"}
+    assert site.poll(300)[0] == 1                                         # 풀리면 다시 5분마다
+    site.code = 429
+    site.poll(300)
+    assert (site.poll(300)[0], site.poll(300)[0]) == (0, 1)               # 다시 10분부터
+
+
+def test_skipped_poll_writes_no_status(site):
+    assert "429" in site.poll()[1]["CoinDesk"]
+    assert site.poll(300) == (0, {})                                      # 안 물은 바퀴는 적지 않음 → 429 수가 물은 수 그대로
+
+
+def test_retry_after_is_followed(site):
+    site.reply = {"Retry-After": "7200"}
+    site.poll()
+    assert site.poll(7100)[0] == 0 and site.poll(200)[0] == 1
+    site.reply = {"Retry-After": format_datetime(datetime.now(timezone.utc) + timedelta(hours=3), usegmt=True)}
+    site.poll(7300)
+    assert site.poll(10000)[0] == 0 and site.poll(1000)[0] == 1
+    for odd in ("곧", "nan", "-5", "Wed, 99 Foo"):                         # 읽을 수 없는 값 → 우리 간격
+        site.reply = {"Retry-After": odd}
+        assert site.poll(90000)[0] == 1
+        assert site.poll(1900)[0] == 1
+
+
+def test_other_errors_keep_the_usual_pace(site):
+    site.code = 503
+    assert [site.poll(300)[0] for _ in range(3)] == [1, 1, 1]
