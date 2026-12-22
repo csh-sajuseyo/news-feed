@@ -4,7 +4,8 @@ Markets (why: docs/SOURCES.md)
   BTC, XLM      : Binance public market-data API (no key) — live price and 24h change
   원/달러        : ECB euro reference rates (official, same day ~16:00 CET), KRW per USD = KRW/EUR ÷ USD/EUR;
                   fallback FRED DEXKOUS (Fed H.10)
-  달러·미10년·S&P500·나스닥·WTI : FRED graph CSV (St. Louis Fed, official, daily, 1+ day late)
+  미10년         : U.S. Treasury daily par yield curve CSV (official, same day, public domain)
+  달러·S&P500·나스닥·WTI : FRED graph CSV (St. Louis Fed, official, daily, 1+ day late)
   Every value carries its real series name and the date it refers to. No futures, no DXY, no gold:
   there is no free source that allows automated download for those (Stooq is blocked; Yahoo and
   Investing.com forbid it; FRED no longer carries a gold price).
@@ -21,6 +22,7 @@ import csv
 import io
 import json
 import re
+import time
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -33,13 +35,15 @@ KST = timezone(timedelta(hours=9))
 ET_TZ = ZoneInfo("America/New_York")
 
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+FRED_GAP = 1.0  # robots.txt: Crawl-delay 1
+TREASURY_URL = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+                "daily-treasury-rates.csv/{year}/all")
 ECB_HIST_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"
 BINANCE_HOSTS = ("https://api.binance.com", "https://data-api.binance.vision", "https://www.binance.com")
 
 # key, FRED series, real name (Korean), short name for the one-line strip, unit, what the date means
 FRED_SERIES: tuple[tuple[str, str, str, str, str, str], ...] = (
     ("usd_broad", "DTWEXBGS", "달러(무역가중 광의지수)", "달러(무역가중)", "", "기준"),
-    ("us10y", "DGS10", "미 국채 10년 금리", "미10년", "%", "기준"),
     ("sp500", "SP500", "S&P500 지수", "S&P500", "", "종가"),
     ("nasdaq", "NASDAQCOM", "나스닥 종합지수", "나스닥", "", "종가"),
     ("wti", "DCOILWTICO", "WTI 유가(현물)", "WTI", "$", "기준"),
@@ -89,6 +93,29 @@ def fred_latest(f: Fetcher, key: str, series: str, name: str, short: str, unit: 
         "value": v, "prev": obs[-2][1] if len(obs) >= 2 else None, "as_of": d,
         "change_basis": "직전 발표값 대비" if len(obs) >= 2 else None,
         "source": "FRED", "series": series, "url": f"https://fred.stlouisfed.org/series/{series}"})
+
+
+def treasury_us10y(f: Fetcher) -> dict | None:
+    obs: list[tuple[str, float]] = []
+    year = date.today().year
+    for y in (year, year - 1):  # early January: this year's file has fewer than two days
+        text = f.text(TREASURY_URL.format(year=y), params={
+            "type": "daily_treasury_yield_curve", "field_tdr_date_value": y, "_format": "csv"})
+        for row in csv.DictReader(io.StringIO(text)):
+            v = _num(row.get("10 Yr"))
+            if v is not None:
+                obs.append((datetime.strptime(row["Date"], "%m/%d/%Y").date().isoformat(), v))
+        if len(obs) >= 2:
+            break
+    if not obs:
+        return None
+    obs.sort()
+    d, v = obs[-1]
+    return _with_change({
+        "name_ko": "미 국채 10년 금리", "label": f"미 국채 10년 금리({_md(d)} 기준)", "short_ko": "미10년", "unit": "%",
+        "value": v, "prev": obs[-2][1] if len(obs) >= 2 else None, "as_of": d,
+        "change_basis": "직전 발표값 대비" if len(obs) >= 2 else None, "source": "미 재무부",
+        "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve"})
 
 
 def parse_ecb_hist(xml_bytes: bytes) -> list[tuple[str, dict[str, float]]]:
@@ -171,7 +198,8 @@ def binance_24h(f: Fetcher) -> dict[str, dict]:
     return out
 
 
-def fetch_markets(f: Fetcher, *_ignored) -> tuple[dict[str, Any], dict[str, str]]:
+def fetch_markets(f: Fetcher, fred: bool = True) -> tuple[dict[str, Any], dict[str, str]]:
+    """fred=False: do not ask FRED this time (its series change once a day); the collector keeps the last values."""
     out: dict[str, Any] = {}
     status: dict[str, str] = {}
     try:
@@ -182,20 +210,34 @@ def fetch_markets(f: Fetcher, *_ignored) -> tuple[dict[str, Any], dict[str, str]
     except Exception as exc:
         for key, *_ in CRYPTO:
             status[key] = f"error:binance {type(exc).__name__}"
-    for spec in FRED_SERIES:
+    fred_down = ""
+    for i, spec in enumerate(FRED_SERIES):
+        if not fred or fred_down:
+            status[spec[0]] = fred_down or "wait:FRED"
+            continue
+        if i:
+            time.sleep(FRED_GAP)
         try:
             q = fred_latest(f, *spec)
             if q:
                 out[spec[0]] = q
             status[spec[0]] = "ok:FRED" if q else "error:no data"
         except Exception as exc:
-            status[spec[0]] = f"error:fred {type(exc).__name__}"
+            # one failure = stop asking this round: five 15 s timeouts in a row held up the exchange notices
+            status[spec[0]] = fred_down = f"error:fred {type(exc).__name__}"
+    try:
+        q = treasury_us10y(f)
+        if q:
+            out["us10y"] = q
+        status["us10y"] = "ok:Treasury" if q else "error:no data"
+    except Exception as exc:
+        status["us10y"] = f"error:treasury {type(exc).__name__}"
     q, errs = None, []
     try:
         q = ecb_usdkrw(f)
     except Exception as exc:
         errs.append(f"ecb {type(exc).__name__}")
-    if q is None:
+    if q is None and not fred_down:
         try:
             q = fred_latest(f, "usdkrw", "DEXKOUS", "원/달러 환율(연준 H.10)", "원/달러", "원", "기준")
         except Exception as exc:

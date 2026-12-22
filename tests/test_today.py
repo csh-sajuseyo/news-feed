@@ -30,7 +30,7 @@ class Today(unittest.TestCase):
                             "us10y": {"value": 4.5, "unit": "%", "short_ko": "미국채"}}}
             (d / "markets.json").write_text(json.dumps(mk), encoding="utf-8")
             h = lambda at, v: json.dumps({"at": at, "values": v})
-            (d / "markets_history.jsonl").write_text("\n".join([h("2026-12-01T00:00:00+00:00", {"btc": 1}), h("2026-12-08T03:00:00+00:00", {"btc": 100, "us10y": 4.4}), "깨진 줄"]), encoding="utf-8")
+            (d / "markets_history.jsonl").write_text("\n".join([h("2026-12-01T00:00:00+00:00", {"btc": 1}), h("2026-12-08T05:00:00+00:00", {"btc": 90, "us10y": 4.4}), h("2026-12-08T03:00:00+00:00", {"btc": 100}), "깨진 줄"]), encoding="utf-8")
             n = {x["short_ko"]: x for x in today_view(d, now)["nums"]}
             self.assertEqual((n["BTC"]["week_chg"], n["미국채"]["week_chg"]), (10.0, 0.1))
             (d / "markets_history.jsonl").unlink()

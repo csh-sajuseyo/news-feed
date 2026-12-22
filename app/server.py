@@ -71,9 +71,9 @@ def meta() -> dict:
 
 
 def week_ago(data: Path, now: datetime | None = None) -> dict:
-    """기록(markets_history.jsonl)에서 7일 전쯤(앞뒤 1일 안, 가장 가까운 줄)의 값. 없으면 빈 칸."""
+    """기록(markets_history.jsonl)에서 7일 전쯤(앞뒤 1일 안, 숫자마다 가장 가까운 줄)의 값. 없으면 빈 칸."""
     now = now or datetime.now(timezone.utc)
-    want, best, gap = now - timedelta(days=7), {}, timedelta(days=1)
+    want, best, gap = now - timedelta(days=7), {}, {}
     try:
         for ln in (data / "markets_history.jsonl").read_text(encoding="utf-8").splitlines():
             try:
@@ -81,8 +81,10 @@ def week_ago(data: Path, now: datetime | None = None) -> dict:
                 d = abs(datetime.fromisoformat(r["at"]) - want)
             except (ValueError, KeyError, TypeError):
                 continue
-            if d <= gap and isinstance(r.get("values"), dict):
-                best, gap = r["values"], d
+            if isinstance(r.get("values"), dict):
+                for k, v in r["values"].items():  # FRED 숫자는 6시간에 한 줄에만 있다
+                    if d <= gap.get(k, timedelta(days=1)):
+                        best[k], gap[k] = v, d
     except OSError:
         pass
     return best

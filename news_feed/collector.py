@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
 MARKETS_EVERY = 900
+FRED_EVERY = 6 * 3600  # daily series
 CALENDAR_EVERY = 6 * 3600
 BRIEF_RETRY_EVERY = 900
 MARKET_EVENTS_EVERY = 3600  # data/시장사건.jsonl (코인AI·비트선물 연구가 읽는 표)
@@ -166,6 +167,7 @@ class Collector:
         self.calendar = _load_json(data_dir / "calendar.json", {}).get("events", [])
         self.status: dict[str, str] = {}
         self._next_markets = 0.0
+        self._next_fred = 0.0
         self._next_calendar = 0.0
         self._next_market_events = 0.0
         self._brief_tries: dict[str, list[float]] = {}
@@ -195,7 +197,10 @@ class Collector:
             return {}
         self._next_markets = time.monotonic() + MARKETS_EVERY
         now = datetime.now(timezone.utc)
-        items, status = fetch_markets(self.fetcher)
+        fred = force or time.monotonic() >= self._next_fred
+        if fred:
+            self._next_fred = time.monotonic() + FRED_EVERY
+        items, status = fetch_markets(self.fetcher, fred)
         if items:
             # keep the last good value of an indicator that failed now; drop keys we no longer publish
             self.markets = {k: v for k, v in {**self.markets, **items}.items() if k in status}

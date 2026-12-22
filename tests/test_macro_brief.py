@@ -2,6 +2,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from news_feed.brief import Briefer, build_inputs, slot_due, unverified_numbers
 from news_feed.budget import DailyBudget
 from news_feed.collector import Collector
@@ -100,6 +102,11 @@ BINANCE_24H = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch):
+    monkeypatch.setattr("news_feed.macro.FRED_GAP", 0)
+
+
 class FakeHttp:
     """Binance main host fails (mirror answers), FRED serves daily series, ECB serves FX."""
     def __init__(self, ecb_ok=True):
@@ -116,6 +123,8 @@ class FakeHttp:
             if not self.ecb_ok:
                 raise IOError("down")
             return FakeResp(ECB_XML)
+        if "treasury.gov" in url:
+            return FakeResp('Date,"1 Mo","10 Yr"\n11/14/2026,4.3,5.02\n11/13/2026,4.3,4.98\n')
         return FakeResp("observation_date,X\n2026-11-12,120.0\n2026-11-13,.\n2026-11-14,121.2\n")
 
     def text(self, url, accept=None, **kw):
@@ -130,7 +139,8 @@ def test_markets_real_names_dates_and_crypto():
     assert m["xlm"]["change_basis"] == "24시간 변화"
     assert st["nasdaq"] == "ok:FRED" and m["nasdaq"]["label"] == "나스닥 종합지수(11/14 종가)"
     assert m["usd_broad"]["label"] == "달러(무역가중 광의지수)(11/14 기준)"
-    assert m["us10y"]["change_pp"] == 1.2  # 120.0 -> 121.2 in this fake series
+    assert m["us10y"]["value"] == 5.02 and m["us10y"]["change_pp"] == 0.04 and m["us10y"]["as_of"] == "2026-11-14"
+    assert st["us10y"] == "ok:Treasury"
     assert m["usdkrw"]["source"] == "ECB" and m["usdkrw"]["value"] == 1400.0 and m["usdkrw"]["prev"] == 1390.0
     for v in m.values():  # never call these futures / DXY
         assert "선물" not in v["label"] and "DXY" not in v["label"]
@@ -143,6 +153,40 @@ def test_markets_real_names_dates_and_crypto():
 def test_markets_usdkrw_falls_back_to_fred():
     m, st = fetch_markets(FakeHttp(ecb_ok=False))
     assert st["usdkrw"] == "ok:FRED" and m["usdkrw"]["label"].startswith("원/달러 환율(연준 H.10)")
+
+
+def test_fred_failure_is_asked_once_and_skippable():
+    class Down(FakeHttp):
+        def get(self, url, *a, **kw):
+            r = super().get(url, *a, **kw)
+            if "stlouisfed" in url:
+                raise TimeoutError
+            return r
+    f = Down()
+    m, st = fetch_markets(f)
+    assert sum("stlouisfed" in u for u in f.urls) == 1
+    assert st["wti"] == st["sp500"] == "error:fred TimeoutError" and st["us10y"] == "ok:Treasury"
+    f = FakeHttp()
+    m, st = fetch_markets(f, fred=False)
+    assert not any("stlouisfed" in u for u in f.urls)
+    assert st["sp500"] == "wait:FRED"  # still in status, so the collector keeps the last value
+
+
+def test_collector_keeps_last_fred_value_between_asks(tmp_path, monkeypatch):
+    from news_feed import collector as c
+    asked = []
+
+    def fake(f, fred=True):
+        asked.append(fred)
+        return ({"btc": {"value": 1.0}, **({"sp500": {"value": 7.0}} if fred else {})},
+                {"btc": "ok:Binance", "sp500": "ok:FRED" if fred else "wait:FRED"})
+    monkeypatch.setattr(c, "fetch_markets", fake)
+    col = c.Collector.__new__(c.Collector)
+    col.data_dir, col.fetcher, col.markets, col._next_markets, col._next_fred = tmp_path, None, {}, 0.0, 0.0
+    col.refresh_markets()
+    col._next_markets = 0.0
+    col.refresh_markets()
+    assert asked == [True, False] and col.markets["sp500"]["value"] == 7.0
 
 
 def test_slot_due():
