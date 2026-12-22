@@ -243,7 +243,7 @@ class Collector:
         for r in todo:  # failed ones are not marked as tried (retried, at most twice more)
             if r["id"] in labels:
                 self._relabel_tried.add(r["id"])
-            else:
+            elif not (stop and "Timeout" in stop):  # a busy model is not the item's fault: not counted, retried next poll
                 self._relabel_fails[r["id"]] = self._relabel_fails.get(r["id"], 0) + 1
         append_labels(self.data_dir, labels, self.cfg["model"], now.isoformat(timespec="seconds"))
         return f"{len(labels)}/{len(todo)} ${cost:.4f}" + (f" ({stop[:80]})" if stop else "")

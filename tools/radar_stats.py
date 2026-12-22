@@ -57,8 +57,8 @@ def main(data: Path) -> None:
             done[d] += 1
             empty[d] += not (lab.get("summary_ko") or "").strip()
     for r in rows(data / "run_log.jsonl"):
-        stop = r.get("classify_stopped")
-        if stop and stop != "ai off" and (d := kday(r["at"])) >= days[0]:
+        stop = " ".join(str(r.get(k) or "") for k in ("classify_stopped", "relabel"))     # 새 기사 분류 + 뒤늦은 다시 분류
+        if (r.get("classify_stopped") not in (None, "ai off") or "Error" in stop) and (d := kday(r["at"])) >= days[0]:
             stops[d] += 1
             timeouts[d] += "TimeoutError" in stop
     print("| 날 | 들어옴 | 분류 끝 | 빈 요약 | 분류 멈춤(시간 초과) | 아침 판(끝난 시각·만든 곳) | 그림자(로컬) 아침 판 |")

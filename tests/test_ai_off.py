@@ -168,6 +168,10 @@ def test_local_relabel_picks_only_what_it_sends(tmp_path):
     c.cfg = {"model": "m"}
     c.relabel(now)
     assert seen == [4] and len(c._relabel_fails) == 4  # only the 4 really sent are counted as failed
+    Fake.classify = lambda self, items: ({}, 0.0, "TimeoutError: timed out")
+    c._relabel_fails = {}
+    c.relabel(now); c.relabel(now); c.relabel(now)
+    assert c._relabel_fails == {}  # 모델이 바빠 시간 초과면 실패로 세지 않는다(두 번 세면 그 기사는 영영 다시 안 보냄)
 
 
 def test_local_never_builds_a_briefer(tmp_path):
