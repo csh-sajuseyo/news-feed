@@ -123,7 +123,7 @@ A key is missing if its source failed and there is no earlier value. There are n
 | `title` | original title |
 | `kind` | `inflation`, `jobs`, `growth`, `rates` |
 | `importance` | 3–5 |
-| `source`, `url` | `BLS`, `BEA`, `Fed`, or `Fed (bundled 2026 list)` when the Fed page could not be read |
+| `source`, `url` | `BLS`, `BLS (FRED·OMB table)` where BLS gives no dates, `BEA`, `Fed`, or `Fed (bundled 2026 list)` when the Fed page could not be read |
 
 ## `brief`
 

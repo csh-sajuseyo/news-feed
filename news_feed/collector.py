@@ -174,7 +174,9 @@ class Collector:
         self._sum_tried: set[str] = set()
         self.macro = macro  # markets + calendar (off in unit tests)
         self.markets = _load_json(data_dir / "markets.json", {}).get("items", {})
-        self.calendar = _load_json(data_dir / "calendar.json", {}).get("events", [])
+        cal = _load_json(data_dir / "calendar.json", {})
+        self.calendar = cal.get("events", [])
+        self.calendar_got: dict[str, str] = cal.get("got") or {}  # source -> when its rows were received
         self.status: dict[str, str] = {}
         self._next_markets = 0.0
         self._next_fred = 0.0
@@ -228,12 +230,12 @@ class Collector:
         if not (force or time.monotonic() >= self._next_calendar):
             return {}
         self._next_calendar = time.monotonic() + CALENDAR_EVERY
-        events, status = fetch_calendar(self.fetcher)
+        events, status = fetch_calendar(self.fetcher, self.calendar, self.calendar_got)
         if events:
             self.calendar = events
             atomic_write_json(self.data_dir / "calendar.json",
                               {"updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                               "events": events})
+                               "got": self.calendar_got, "events": events})
         return {f"cal:{k}": v for k, v in status.items()}
 
     def relabel(self, now: datetime) -> str | None:
