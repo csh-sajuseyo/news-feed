@@ -226,19 +226,20 @@ class H(BaseHTTPRequestHandler):
         return self.js({"error": "없음"}, 404)
 
     def body(self):
-        if "application/json" not in self.headers.get("Content-Type", ""):
-            return None
-        o = self.headers.get("Origin")
-        if o and urlsplit(o).netloc != self.headers.get("Host", ""):
-            return None
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
         if not 0 < n <= 4096:
             return None
+        raw = self.rfile.read(n)   # 거절할 때도 먼저 읽는다: 안 읽고 닫으면 윈도우가 연결을 끊어 400 이 안 닿는다
+        if "application/json" not in self.headers.get("Content-Type", ""):
+            return None
+        o = self.headers.get("Origin")
+        if o and urlsplit(o).netloc != self.headers.get("Host", ""):
+            return None
         try:
-            return json.loads(self.rfile.read(n))
+            return json.loads(raw)
         except ValueError:
             return None
 
