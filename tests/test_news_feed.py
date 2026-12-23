@@ -94,6 +94,14 @@ def test_budget_cap_stops_classification(tmp_path):
     assert len(rows) == 5 and not any(r["classified"] for r in rows)  # still collected
 
 
+def test_budget_record_adds_up_and_blocks_at_cap(tmp_path):
+    b = DailyBudget(tmp_path / "l.json", 0.01, "claude-haiku-5-5")
+    costs = [b.record({"input_tokens": 0, "output_tokens": n}) for n in (6000, 8000)]
+    assert min(costs) > 0 and abs(b.spent() - sum(costs)) < 1e-9     # 마지막 것만이 아니라 다 더한 값
+    room = b.cap - sum(costs)
+    assert b.fits(room * 0.9) and not b.fits(room * 1.1)
+
+
 def test_budget_never_exceeded_over_many_calls(tmp_path):
     budget = DailyBudget(tmp_path / "l.json", 0.01, "claude-haiku-5-5")
     fake = FakeMessages(tokens_out=2048)

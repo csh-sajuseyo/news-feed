@@ -500,6 +500,53 @@ def test_word_push_follow_mute_and_daily_cap(tmp_path):
     assert push.word_push(now, **kw) == "보냄 0"
 
 
+def test_word_push_stops_at_daily_max_and_drops_only_gone_phones(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 15, 9, 0, tzinfo=timezone(timedelta(hours=9)))
+    status = {"멀쩡": 201, "없어짐": 410, "잠깐고장": 500}
+    sent = []
+    monkeypatch.setattr(push, "keys", lambda keydir: (None, None))
+    monkeypatch.setattr(push, "send", lambda sub, *a: sent.append(sub["name"]) or status[sub["name"]])
+    push.jwrite(tmp_path / "subs.json", {n: {"name": n, "words": ["마포"]} for n in status})
+    for i in range(push.WORD_DAILY_MAX + 1):          # 부를 때마다 새 소식이 한 건씩 있다
+        row = {"id": f"w{i}", "tab": "econ", "title": f"마포 소식 {i}", "url": f"https://x.example/{i}", "source": "s",
+               "published_at": now.astimezone(timezone.utc).isoformat(timespec="seconds")}
+        (tmp_path / "items.jsonl").write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+        push.word_push(now, data=tmp_path)
+        assert set(push.jread(tmp_path / "subs.json", {})) == {"멀쩡", "잠깐고장"}     # 410 만 지운다
+    assert sent.count("멀쩡") == push.WORD_DAILY_MAX and sent.count("없어짐") == 1
+
+
+def test_translate_runs_one_at_a_time_and_frees_lock(monkeypatch):
+    from app import server
+    calls = []
+
+    def translate():
+        calls.append(1)
+        if len(calls) == 1:                            # 도는 중에 또 부르면 기다리지 않고 바로 돌아온다
+            t = threading.Thread(target=server.run_translate, daemon=True)
+            t.start()
+            t.join(5)
+            assert not t.is_alive() and len(calls) == 1
+            raise OSError("끊김")                      # 실패해도 자물쇠는 풀린다
+        return 0, ""
+
+    logs = []
+    monkeypatch.setattr(server, "_tr_busy", threading.Lock())
+    monkeypatch.setattr(server, "log", logs.append)
+    monkeypatch.setattr(server.brief, "translate", translate)
+    server.run_translate()
+    server.run_translate()
+    assert len(calls) == 2 and len(logs) == 1 and "OSError" in logs[0]
+
+
+def test_same_short_title_shown_once(tmp_path):
+    """제목이 짧아 「같은 사건」 묶기에 안 걸리는 똑같은 제목도 한 번만."""
+    t = (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
+    rows = [{"id": i, "tab": "econ", "source": s, "title": "금리 동결", "url": f"https://{i}", "published_at": t} for i, s in (("a", "가"), ("b", "나"))]
+    (tmp_path / "items.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    assert len(gather.tab_items("econ", now=NOW, data=tmp_path, events=tmp_path / "none.jsonl")) == 1
+
+
 def test_explain_caps_and_caches(tmp_path):
     from app import brief
     n = []
