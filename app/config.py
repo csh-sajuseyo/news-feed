@@ -91,7 +91,6 @@ APP_FEEDS: tuple[Feed, ...] = (
     Feed("DW", "https://rss.dw.com/rdf/rss-en-all", "world", 0.9, country="de", lean="공영방송"),
     Feed("NPR", "https://feeds.npr.org/1001/rss.xml", "world", 0.9, country="us", lean="공영방송"),
     Feed("EU 집행위", "https://ec.europa.eu/commission/presscorner/api/rss?language=en", "policy", 1.0, country="eu", lean="정부기관"),
-    Feed("WHO", "https://www.who.int/rss-feeds/news-english.xml", "policy", 1.0, country="int", lean="국제기구"),
     Feed("미국 관보 AI", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bterm%5D=artificial+intelligence", "policy", 1.0, country="us", lean="정부기관"),
     Feed("뉴시스 정치", "https://newsis.com/RSS/politics.xml", "policy", 0.8, "ko", "kr", "통신사"),
     Feed("SBS 정치", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=01", "policy", 0.85, "ko", "kr", "지상파 방송"),
