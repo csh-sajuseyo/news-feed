@@ -347,6 +347,23 @@ def test_rejected_post_is_read_before_answer():
         assert h.body() is None and h.rfile.read() == b""
 
 
+def test_unfinished_post_lets_go(tmp_path, monkeypatch):
+    """본문을 보내다 만 연결이 서버 실을 붙잡지 않는다."""
+    import socket
+    from app import server
+    assert server.H.timeout
+    monkeypatch.setattr(server.H, "timeout", 0.3)
+    srv = server.Server(("127.0.0.1", 0), server.H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with socket.create_connection(srv.server_address, timeout=5) as c:
+            c.sendall(b"POST /api/subscribe HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{")
+            assert c.recv(100) == b""
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_versions_match():
     web = config.WEB
     assert f"const VER = '{config.VER}'" in (web / "app.js").read_text(encoding="utf-8")

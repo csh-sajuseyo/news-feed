@@ -147,6 +147,7 @@ def tab_view(tab: str) -> dict:
 
 
 class H(BaseHTTPRequestHandler):
+    timeout = 10   # 본문을 보내다 만 연결은 10초 뒤 놓아 준다
     server_version = "hansume"
     sys_version = ""
 
