@@ -244,6 +244,9 @@ def test_translate_english_titles(tmp_path):
     assert n == 0 and "상한" in why and "로컬 실패" in why
     assert "Coinbase" in again[0] and "Bitcoin" not in again[0]            # 이미 옮긴 c1은 다시 안 보냄
     assert brief.ko_titles(tmp_path) == {"c1": "비트코인 4만 8천 달러 향해 반등"}
+    (tmp_path / "titles_local_only").write_text("", encoding="utf-8")
+    n, why = brief.translate(tmp_path, ev, NOW, ask=lambda t: pytest.fail("바깥 AI 안 감"), local=lambda t: ('{"1": "코인베이스 대표, 크립토가 이긴다"}', ""))
+    assert (n, why) == (1, "") and len(brief.ko_titles(tmp_path)) == 2
 
 
 def test_copy_check():

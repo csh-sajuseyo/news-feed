@@ -635,9 +635,14 @@ def ko_titles(data: Path | None = None) -> dict[str, str]:
     return v if isinstance(v, dict) else {}
 
 
+TR_CHUNK = 10      # 이 PC 모델에 한 번에 보내는 제목 수
+
+
 def translate(data: Path | None = None, events: Path | None = None, now: datetime | None = None,
               ask=None, local=call_local, limit: int = 40) -> tuple[int, str]:
-    """최근 72시간 영어 제목 중 아직 안 옮긴 것을 한 번에 최대 limit개. (옮긴 수, 실패 까닭)."""
+    """최근 72시간 영어 제목 중 아직 안 옮긴 것을 한 번에 최대 limit개. (옮긴 수, 실패 까닭).
+    Haiku 가 먼저, 답이 없으면 이 PC 모델이 TR_CHUNK개씩. 12-23 에 같은 제목 96개로 견줌: 뜻이 틀린 것 이 PC 19 · Haiku 8 이라 차례를 바꾸지 않았다.
+    data 폴더에 titles_local_only 파일을 두면 바깥 AI 를 부르지 않는다(바깥 AI 없이 도는 시험용, 지우면 원래대로)."""
     data = data or config.DATA
     ask = ask or (lambda t: call_ask(t, feature="한숨에_제목", max_tokens=2500))
     have = ko_titles(data)
@@ -649,25 +654,40 @@ def translate(data: Path | None = None, events: Path | None = None, now: datetim
     todo = dict(list(todo.items())[:limit])
     if not todo:
         return 0, ""
-    ids = list(todo)
-    text = ("다음 영어 기사 제목을 짧은 한국어 제목(40자 안팎)으로 옮겨라. 고유명사는 한국어 표기, 숫자·단위는 그대로. "
-            "덧붙이거나 과장하지 마라. JSON 하나만 답하라: {\"1\": \"…\", \"2\": \"…\"}\n\n"
-            + "\n".join(f"{i + 1}. {todo[k]}" for i, k in enumerate(ids)))
-    ans, _, why = ask(text)
-    v = parse_json(ans or "")
-    if not v:
-        ans, why2 = local(text)
-        v = parse_json(ans or "")
-        why = f"{why} / {why2}" if not v else ""
-    n = 0
-    for i, k in enumerate(ids):
-        ko = re.sub(r"\s+", " ", str((v or {}).get(str(i + 1)) or "")).strip()
-        if re.search("[가-힣]", ko) and 2 <= len(ko) <= 80:
-            have[k] = ko
-            n += 1
+    ids, done, why = list(todo), {}, ""
+
+    def take(part: list[str], ans: str | None) -> None:
+        v = parse_json(ans or "") or {}
+        for i, k in enumerate(part):
+            ko = re.sub(r"\s+", " ", str(v.get(str(i + 1)) or "")).strip()
+            if re.search("[가-힣]", ko) and 2 <= len(ko) <= 80:
+                done[k] = ko
+
+    def order(part: list[str]) -> str:
+        return ("다음 영어 기사 제목을 짧은 한국어 제목(40자 안팎)으로 옮겨라. 고유명사는 한국어 표기, 숫자·단위는 그대로. "
+                "덧붙이거나 과장하지 마라. JSON 하나만 답하라: {\"1\": \"…\", \"2\": \"…\"}\n\n"
+                + "\n".join(f"{i + 1}. {todo[k]}" for i, k in enumerate(part)))
+
+    if not (data / "titles_local_only").exists():
+        ans, _, why = ask(order(ids))
+        take(ids, ans)
+    left = [] if done else ids      # Haiku 가 몇 개만 놓쳤으면 다음 시간에 Haiku 가 다시
+    by_haiku = len(done)
+    for a in range(0, len(left), TR_CHUNK):
+        part = left[a:a + TR_CHUNK]
+        ans, why2 = local(order(part))
+        take(part, ans)
+        if not ans:             # 모델이 안 떠 있거나 너무 밀림 — 다음 시간에 다시
+            why = " / ".join(x for x in (why, why2) if x)
+            break
+    by_local = len(done) - by_haiku
+    if len(done) == len(ids):
+        why = ""
+    have.update(done)
+    n = len(done)
     try:     # 못 옮긴 건수를 run_log에 남김(조용한 실패 방지)
         with (data.parent / "run_log.jsonl").open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"at": iso(now or datetime.now(timezone.utc)), "translate": {"todo": len(ids), "done": n, "failed": len(ids) - n, "why": why}}, ensure_ascii=False) + "\n")
+            fh.write(json.dumps({"at": iso(now or datetime.now(timezone.utc)), "translate": {"todo": len(ids), "done": n, "local": by_local, "failed": len(ids) - n, "why": why}}, ensure_ascii=False) + "\n")
     except OSError:
         pass
     if n:
