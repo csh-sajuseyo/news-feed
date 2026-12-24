@@ -378,3 +378,17 @@ def test_retry_after_is_followed(site):
 def test_other_errors_keep_the_usual_pace(site):
     site.code = 503
     assert [site.poll(300)[0] for _ in range(3)] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("hour,batched", [(5, True), (6, False), (7, False), (9, False), (10, True), (17, True)])
+def test_morning_hours_never_wait_for_batch(monkeypatch, hour, batched):
+    """12-24: 07:00 뒤에 다시 만들거나 늦게 켜진 아침 판이 일괄 처리(최대 2시간)를 기다리지 않는다."""
+    class At(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 25, hour, 30, tzinfo=tz)
+    seen = []
+    monkeypatch.setattr(brief, "datetime", At)
+    monkeypatch.setattr(brief.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or SimpleNamespace(returncode=1, stderr="", stdout=""))
+    brief.call_ask("x")
+    assert ("--batch" in seen[0]) is batched

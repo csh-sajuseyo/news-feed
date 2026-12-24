@@ -256,7 +256,7 @@ def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리�
         cmd = [sys.executable.replace("pythonw.exe", "python.exe"), "-I", str(config.ASK), "--model", model,
                "--feature", feature, "--project", "news-feed", "--in", str(q), "--out", str(a),
                "--max-tokens", str(max_tokens), "--no-think"]
-        if datetime.now(KST).hour != 6:     # 06시대 아침 판은 07:00 마감이라 일괄 처리(반값, 최대 2시간 대기)를 안 쓴다
+        if not 6 <= datetime.now(KST).hour < 10:     # 아침 판(늦게 켜지거나 다시 만들 때는 09시대까지)은 일괄 처리(반값, 최대 2시간 대기)를 안 쓴다
             cmd.append("--batch")
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
