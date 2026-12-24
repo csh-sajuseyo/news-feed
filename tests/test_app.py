@@ -683,7 +683,7 @@ def test_title_only_morning_is_remade_again_before_seven(tmp_path, monkeypatch):
     assert len(made) == 3
 
 
-@pytest.mark.parametrize("hour,batch", [(5, True), (6, False), (18, True)])
+@pytest.mark.parametrize("hour,batch", [(5, True), (6, False), (7, False), (8, False), (9, False), (10, True), (18, True)])
 def test_morning_deadline_hour_skips_batch(monkeypatch, hour, batch):
     class Clock(datetime):
         @classmethod
