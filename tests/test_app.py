@@ -478,6 +478,10 @@ def test_follow_only_valid_and_checked(env):
     assert ok["follow"] == {"when": "12-14 저녁", "was": "서울 전셋값 오름", "now": "이틀째 오르며 상승 폭이 0.1%p 커졌다"}
     for bad in ({"p": 2, "now": "이틀째 오르며 상승 폭이 커졌다"}, {"p": 1, "now": "짧음"}, {"p": "1", "now": "이틀째 오르며 상승 폭이 커졌다"}, "x"):
         assert "follow" not in one(bad)
+    other = brief.clean({"sections": [], "top3": [{"title": "한은 금리 인상에 집값 하락 전망", "body": "한은이 분석했다.", "r": [n],
+                                                 "follow": {"p": 1, "now": "정부 이전 계획이 확정돼 지방으로 옮긴다"}}]},
+                        refs, "evening", ("12-23 저녁", ["정부, 2차 공공기관 지방이전 계획 발표"]))[0]["top3"][0]
+    assert "follow" not in other          # 딴 사건에 붙인 뒷소식은 버린다(12-24 아침 판)
     assert "P1. 서울 전셋값 오름" in brief.prompt("evening", [], NOW, ["서울 전셋값 오름"])
     assert "지난 판 핵심" not in brief.prompt("evening", [], NOW)
 

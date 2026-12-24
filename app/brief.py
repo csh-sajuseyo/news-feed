@@ -175,6 +175,12 @@ def prev_top(kind: str, now: datetime, data: Path | None = None) -> tuple[str, l
     return (f"{b['day'][5:]} {'아침' if b['kind'] == 'morning' else '저녁'}", [t["title"] for t in b["top3"]]) if b else ("", [])
 
 
+def _same_event(a: str, b: str) -> bool:
+    """낱말(앞 두 글자)이 둘 이상 겹치면 같은 사건. 모델이 뒷소식을 딴 기사에 붙이는 일을 막는다(12-21~24 5건 중 4건)."""
+    w = lambda s: {_JOSA.sub("", x)[:2] for x in re.findall(r"[가-힣A-Za-z0-9]{2,}", s)}
+    return len(w(a) & w(b)) >= 2
+
+
 def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]] = ("", [])) -> tuple[dict, int]:
     """모델 답을 검사해 화면 꼴로. (결과, 버린 줄 수)."""
     titles = [r["title"] for r in refs.values()]
@@ -226,7 +232,7 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
         f = it.get("follow")                       # 지난 판 사건의 뒷소식: 번호가 맞고 글이 검사를 넘을 때만
         if isinstance(f, dict) and isinstance(f.get("p"), int) and 1 <= f["p"] <= len(prev[1]):
             now_t = str(f.get("now") or "").strip()[:120]
-            if len(now_t) >= 8 and not vague(now_t) and not banned(now_t) and not copied(now_t, titles):
+            if len(now_t) >= 8 and _same_event(prev[1][f["p"] - 1], title + " " + body) and not vague(now_t) and not banned(now_t) and not copied(now_t, titles):
                 item["follow"] = {"when": prev[0], "was": prev[1][f["p"] - 1], "now": now_t}
         top.append(item)
     out["top3"] = top[:3]
