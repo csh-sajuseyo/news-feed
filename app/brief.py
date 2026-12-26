@@ -1,16 +1,15 @@
 """브리핑 만들기: 제목+출처 목록 → 우리 말 요약(탭마다 몇 줄 + 왜 중요 + 근거 링크).
 
-순서: ask.py(Haiku, --no-think --batch, 하루 상한은 ask.py가 강제) → 막히면 로컬 Ollama → 그래도 안 되면 「제목만」.
+순서: 구독(GPT → Claude, 하루 상한은 공용 장부가 강제) → 막히면 로컬 Ollama → 그래도 안 되면 「제목만」.
 베낀 줄(원 제목 20자 이상이 그대로 든 줄)·근거 없는 줄은 버린다. 원문은 보내지도 저장하지도 않는다.
 """
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import re
-import subprocess
 import sys
-import tempfile
 import threading
 import urllib.request
 from collections import Counter
@@ -253,26 +252,18 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
 
 
 # ── 부르는 길 ─────────────────────────────────────────────────────────────
-def call_ask(text: str, timeout: float = 9000, feature: str = "한숨에_브리핑", max_tokens: int = 8000,
-             model: str = "haiku") -> tuple[str | None, dict, str]:
-    """(답, 비용 정보, 실패 까닭). 상한·막힘이면 답 None."""
-    with tempfile.TemporaryDirectory() as d:
-        q, a = Path(d) / "q.txt", Path(d) / "a.txt"
-        q.write_text(text, encoding="utf-8")
-        cmd = [sys.executable.replace("pythonw.exe", "python.exe"), "-I", str(config.ASK), "--model", model,
-               "--feature", feature, "--project", "news-feed", "--in", str(q), "--out", str(a),
-               "--max-tokens", str(max_tokens), "--no-think"]
-        if not(6 <= datetime.now(KST).hour < 10):    # 아침 판(06~09시대)은 일괄 처리(반값, 최대 2시간 대기)를 안 쓴다
-            cmd.append("--batch")
-        try:
-            p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except (OSError, subprocess.TimeoutExpired) as e:
-            return None, {}, f"ask 실패: {type(e).__name__}"
-        if p.returncode != 0 or not a.exists():
-            return None, {}, f"ask 끝 코드 {p.returncode}: {(p.stderr or '').strip()[-160:]}"
-        info = parse_json(p.stdout or "") or {}
-        return a.read_text(encoding="utf-8"), info, ""
+def call_ask(text: str, feature: str = "한숨에_브리핑", model: str = "sonnet", wait: int = 0) -> tuple[str | None, dict, str]:
+    """(답, {"writer": 글쓴이}, 실패 까닭). 구독 길(GPT → Claude)만 쓴다 — 유료 한도는 0(12-26 성현님 「딱 구독 사용량만」).
+    길·상한·장부는 한톨에 tools/api.py 것을 함께 쓴다. model "light" 는 가벼운 물음(하루 300번 따로 셈)."""
+    try:
+        spec = importlib.util.spec_from_file_location("hantol_api", config.SUBSCRIBE)
+        api = importlib.util.module_from_spec(spec)      # 부를 때마다 새로 읽는다: 글쓴이 이름(전역)이 다른 물음과 안 섞인다
+        spec.loader.exec_module(api)
+        api.WAIT = wait or api.WAIT                      # 글쓴이 하나를 기다리는 초(GPT → Claude 이니 많아야 두 배)
+        ans = api.subscribe(feature, "뉴스 정리 일이다. 받은 글에 적힌 꼴 그대로만 답한다.", text, 0, "medium", model, api.LEDGER)
+        return ans, {"writer": api.LAST_WRITER.split("(")[0]}, ""
+    except Exception as e:                 # 길이 없거나 다 막혀도 브리핑은 로컬 → 제목만으로 이어 간다
+        return None, {}, f"구독 실패: {type(e).__name__}: {e}"[:300]
 
 
 def call_local(text: str, timeout: float = 900) -> tuple[str | None, str]:
@@ -364,7 +355,7 @@ def _texts(out: dict) -> dict[str, str]:
 
 
 def call_polish(text: str) -> tuple[str | None, dict, str]:
-    return call_ask(text, feature="한숨에_다듬기", max_tokens=6000, model="sonnet")
+    return call_ask(text, feature="한숨에_다듬기")
 
 
 def no_api(text: str) -> tuple[None, dict, str]:
@@ -503,9 +494,9 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
         text = prompt(kind, lines, now, pv[1])
         ans, cost, why = ask(text)
         if ans and (v := parse_json(ans)):
-            result, made_by = v, "haiku"
+            result, made_by = v, cost.get("writer") or "구독"
         else:
-            notes.append(why or "haiku 답을 못 읽음")
+            notes.append(why or "답을 못 읽음")
             v, why = local_by_tab(kind, lines, now, pv[1], local)
             if v:
                 result, made_by = v, "로컬 " + config.LOCAL_MODEL
@@ -519,7 +510,7 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
     if result and not out["sections"]:                 # 모델 답이 검사를 하나도 못 넘으면 제목만
         notes.append("모든 줄이 검사에서 빠짐")
         out, made_by = titles_only(refs), "제목만"
-    if polish and made_by != "제목만" and kind != "weekly":     # 하루 3번 판만, 초안 뒤 Sonnet 다듬기 한 번(비용은 ask.py 장부)
+    if polish and made_by != "제목만" and kind != "weekly":     # 하루 3번 판만, 초안 뒤 다듬기 한 번
         n, c2, why = apply_polish(out, polish, [r["title"] for r in refs.values()])
         if c2.get("usd") is not None:
             cost = {**cost, "usd": round((cost.get("usd") or 0) + c2["usd"], 6)}
@@ -650,7 +641,7 @@ def translate(data: Path | None = None, events: Path | None = None, now: datetim
     Haiku 가 먼저, 답이 없으면 이 PC 모델이 TR_CHUNK개씩. 12-23 에 같은 제목 96개로 견줌: 뜻이 틀린 것 이 PC 19 · Haiku 8 이라 차례를 바꾸지 않았다.
     data 폴더에 titles_local_only 파일을 두면 바깥 AI 를 부르지 않는다(바깥 AI 없이 도는 시험용, 지우면 원래대로)."""
     data = data or config.DATA
-    ask = ask or (lambda t: call_ask(t, feature="한숨에_제목", max_tokens=2500))
+    ask = ask or (lambda t: call_ask(t, feature="한숨에_제목", model="light"))
     have = ko_titles(data)
     todo: dict[str, str] = {}
     for tab in config.TAB_KEYS:
@@ -736,7 +727,7 @@ def explain(text: str, data: Path | None = None, ask=None, today: str | None = N
          "딱 3줄, 한 줄에 한 문장, 일상에서 쓰는 쉬운 말로. 줄 앞에 기호·번호·별표를 붙이지 않는다. 글에 없는 사실은 보태지 않는다.\n\n" + text[:1200])
     out = ""
     try:
-        ans, _cost, why = (ask or call_ask)(q, timeout=120, feature="한숨에_쉽게풀기", max_tokens=300)
+        ans, _cost, why = (ask or call_ask)(q, feature="한숨에_쉽게풀기", model="light", wait=60)
         lines = [re.sub(r"^[\s\-*•\d.)]+", "", x).replace("**", "").strip() for x in (ans or "").splitlines()]
         out = "\n".join([x for x in lines if x][:3])
     finally:

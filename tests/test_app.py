@@ -101,7 +101,7 @@ def test_brief_haiku_checks_and_signals(env, tmp_path):
     finally:
         config.HANTOL_INBOX = config_inbox
     assert "본문 없음" in seen["prompt"] and "아주 옛 글" not in seen["prompt"]
-    assert b["made_by"] == "haiku" and b["usd"] == 0.001 and b["dropped"] == 2
+    assert b["made_by"] == "구독" and b["usd"] == 0.001 and b["dropped"] == 2
     assert [s["tab"] for s in b["sections"]] == ["ai", "estate"]
     assert all(link["url"].startswith("https://") for s in b["sections"] for ln in s["lines"] for link in ln["links"])
     assert all(len({k["source"] for k in ln["links"]}) == len(ln["links"]) for s in b["sections"] for ln in s["lines"])
@@ -687,15 +687,15 @@ def test_title_only_morning_is_remade_again_before_seven(tmp_path, monkeypatch):
     assert len(made) == 3
 
 
-@pytest.mark.parametrize("hour,batch", [(5, True), (6, False), (7, False), (8, False), (9, False), (10, True), (18, True)])
-def test_morning_deadline_hour_skips_batch(monkeypatch, hour, batch):
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime(2026, 12, 24, hour, 5, tzinfo=tz)
-
-    seen: list = []
-    monkeypatch.setattr(brief, "datetime", Clock)
-    monkeypatch.setattr(brief.subprocess, "run", lambda cmd, **k: seen.extend(cmd) or SimpleNamespace(returncode=9, stderr=""))
-    brief.call_ask("q")
-    assert ("--batch" in seen) is batch
+def test_call_ask_goes_to_subscription(monkeypatch, tmp_path):
+    f = tmp_path / "api.py"
+    src = ('WAIT = 480\nLEDGER = LAST_WRITER = ""\ndef subscribe(what, system, user, searches, effort, model, ledger):\n'
+           '    global LAST_WRITER\n    LAST_WRITER = "Claude 구독(GPT: 쉼)"\n'
+           '    if user == "막힘": raise RuntimeError("다 실패")\n    return f"{what}|{model}|{user}|{WAIT}"\n')
+    f.write_text(src, encoding="utf-8")
+    monkeypatch.setattr(brief.config, "SUBSCRIBE", f)
+    assert brief.call_ask("q", feature="제목", model="light", wait=60) == ("제목|light|q|60", {"writer": "Claude 구독"}, "")
+    ans, info, why = brief.call_ask("막힘")
+    assert ans is None and info == {} and "다 실패" in why
+    monkeypatch.setattr(brief.config, "SUBSCRIBE", tmp_path / "없음.py")
+    assert brief.call_ask("q")[0] is None
