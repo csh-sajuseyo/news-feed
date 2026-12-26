@@ -176,6 +176,9 @@ class Classifier:
         if not self.budget.allows(est_in, MAX_TOKENS, self.model, reserve=self.reserve):
             raise BudgetExceeded(f"daily cap ${self.budget.cap:.2f} reached (spent ${self.budget.spent():.4f}, "
                                  f"briefing reserve ${self.reserve:.2f})")
+        shared = getattr(self.budget, "shared", None)
+        if not self.local and shared is not None and shared.monthly_limit() <= 0:  # 한도 0 = 유료 호출 끔 (로컬 모델은 그대로)
+            raise BudgetExceeded("monthly limit is 0: paid classification is off")
         user = "Items (one JSON object per line):\n" + "\n".join(lines)
         if self.local:
             body = _post_json(f"{self.base_url}/api/chat", {

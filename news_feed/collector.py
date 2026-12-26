@@ -257,7 +257,7 @@ class Collector:
         by_new_id = {it.id: r["id"] for it, r in zip(items, todo)}
         self.classifier.reserve = self._reserve(now)
         ai, cost, stop = self.classifier.classify(items)
-        if stop and "daily cap" in stop:
+        if stop and ("daily cap" in stop or "monthly limit is 0" in stop):
             return f"stopped: {stop[:120]}"  # budget: try these again later
         labels = {by_new_id.get(k, k): v for k, v in ai.items()}
         for r in todo:  # failed ones are not marked as tried (retried, at most twice more)
