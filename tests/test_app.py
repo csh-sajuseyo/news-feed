@@ -689,12 +689,12 @@ def test_title_only_morning_is_remade_again_before_seven(tmp_path, monkeypatch):
 
 def test_call_ask_goes_to_subscription(monkeypatch, tmp_path):
     f = tmp_path / "api.py"
-    src = ('LEDGER = LAST_WRITER = ""\ndef subscribe(what, system, user, searches, effort, model, ledger):\n'
+    src = ('WAIT = 480\nLEDGER = LAST_WRITER = ""\ndef subscribe(what, system, user, searches, effort, model, ledger):\n'
            '    global LAST_WRITER\n    LAST_WRITER = "Claude 구독(GPT: 쉼)"\n'
-           '    if user == "막힘": raise RuntimeError("다 실패")\n    return f"{what}|{model}|{user}"\n')
+           '    if user == "막힘": raise RuntimeError("다 실패")\n    return f"{what}|{model}|{user}|{WAIT}"\n')
     f.write_text(src, encoding="utf-8")
     monkeypatch.setattr(brief.config, "SUBSCRIBE", f)
-    assert brief.call_ask("q", feature="제목", model="light") == ("제목|light|q", {"writer": "Claude 구독"}, "")
+    assert brief.call_ask("q", feature="제목", model="light", wait=60) == ("제목|light|q|60", {"writer": "Claude 구독"}, "")
     ans, info, why = brief.call_ask("막힘")
     assert ans is None and info == {} and "다 실패" in why
     monkeypatch.setattr(brief.config, "SUBSCRIBE", tmp_path / "없음.py")

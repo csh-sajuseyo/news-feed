@@ -252,13 +252,14 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
 
 
 # ── 부르는 길 ─────────────────────────────────────────────────────────────
-def call_ask(text: str, feature: str = "한숨에_브리핑", model: str = "sonnet") -> tuple[str | None, dict, str]:
+def call_ask(text: str, feature: str = "한숨에_브리핑", model: str = "sonnet", wait: int = 0) -> tuple[str | None, dict, str]:
     """(답, {"writer": 글쓴이}, 실패 까닭). 구독 길(GPT → Claude)만 쓴다 — 유료 한도는 0(12-26 성현님 「딱 구독 사용량만」).
     길·상한·장부는 한톨에 tools/api.py 것을 함께 쓴다. model "light" 는 가벼운 물음(하루 300번 따로 셈)."""
     try:
         spec = importlib.util.spec_from_file_location("hantol_api", config.SUBSCRIBE)
         api = importlib.util.module_from_spec(spec)      # 부를 때마다 새로 읽는다: 글쓴이 이름(전역)이 다른 물음과 안 섞인다
         spec.loader.exec_module(api)
+        api.WAIT = wait or api.WAIT                      # 글쓴이 하나를 기다리는 초(GPT → Claude 이니 많아야 두 배)
         ans = api.subscribe(feature, "뉴스 정리 일이다. 받은 글에 적힌 꼴 그대로만 답한다.", text, 0, "medium", model, api.LEDGER)
         return ans, {"writer": api.LAST_WRITER.split("(")[0]}, ""
     except Exception as e:                 # 길이 없거나 다 막혀도 브리핑은 로컬 → 제목만으로 이어 간다
@@ -726,7 +727,7 @@ def explain(text: str, data: Path | None = None, ask=None, today: str | None = N
          "딱 3줄, 한 줄에 한 문장, 일상에서 쓰는 쉬운 말로. 줄 앞에 기호·번호·별표를 붙이지 않는다. 글에 없는 사실은 보태지 않는다.\n\n" + text[:1200])
     out = ""
     try:
-        ans, _cost, why = (ask or call_ask)(q, feature="한숨에_쉽게풀기", model="light")
+        ans, _cost, why = (ask or call_ask)(q, feature="한숨에_쉽게풀기", model="light", wait=60)
         lines = [re.sub(r"^[\s\-*•\d.)]+", "", x).replace("**", "").strip() for x in (ans or "").splitlines()]
         out = "\n".join([x for x in lines if x][:3])
     finally:
