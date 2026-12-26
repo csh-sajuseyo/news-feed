@@ -121,4 +121,4 @@ LATE_OK_H = 3                  # 서버가 꺼져 있다 켜지면 3시간 안 �
 PUSH_HOURS = (7, 21)
 MOVED = True                   # 12-21 한톨에 앱 「뉴스」 탭으로 옮김: 화면은 안내만, 알림 안 보냄. 모으기·브리핑은 부품으로 계속 돎
 LOCAL_MODEL = "qwen3.6:35b-a3b"   # 수집기·한톨에와 같은 모델(mesa에 늘 떠 있는 것 — 다른 모델을 부르면 다시 올림)
-ASK = Path(r"C:\CodexProjects\_shared\ai\ask.py")
+SUBSCRIBE = Path(r"C:\CodexProjects\hantol\tools\api.py")      # 구독 글쓰기 길(GPT → Claude)
