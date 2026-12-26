@@ -221,3 +221,17 @@ def test_align_direction_follows_impact_sentence():
     assert align_direction("bearish", "지정학 완화로 심리 개선, 유가 하락은 간접 호재") == "bullish"
     assert align_direction("bullish", "달러 강세로 위험자산에 부담") == "bearish"
     assert align_direction("bearish", "호재지만 단기 부담") == "bearish"  # both words: leave as is
+
+
+def test_zero_monthly_limit_stops_paid_classification_but_not_local(tmp_path):
+    led = SharedLedger(tmp_path / "_ai")
+    (tmp_path / "_ai").mkdir()
+    (tmp_path / "_ai" / "limits.json").write_text('{"news-feed": {"monthly_usd": 0}}', encoding="utf-8")
+    budget = DailyBudget(tmp_path / "l.json", 2.0, "claude-haiku-5-5")
+    budget.shared = led
+    fake = FakeMessages()
+    clf = make_classifier(budget, fake)
+    got, cost, stop = clf.classify(items(3, "z"))
+    assert got == {} and cost == 0.0 and fake.calls == 0 and "monthly limit is 0" in stop
+    clf.local = True  # 로컬 모델은 돈이 안 들어 한도를 보지 않는다
+    assert "monthly limit is 0" not in str(clf.classify(items(1, "y"))[2])
