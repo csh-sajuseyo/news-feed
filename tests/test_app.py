@@ -486,6 +486,23 @@ def test_follow_only_valid_and_checked(env):
     assert "지난 판 핵심" not in brief.prompt("evening", [], NOW)
 
 
+def test_copied_sentence_only_dropped_and_repeat_follow(env):
+    data, ev, _ = env
+    refs, _ = brief.collect_input("evening", NOW, data, ev)
+    n = next(iter(refs))
+    refs[n]["summary"] = "국토교통부는 수도권 주택 공급을 늘리기 위한 후속 조치를 내놓았다."
+    line = {"t": "수도권 주택 공급 대책이 나왔다", "s": "올해 안에 3만 가구를 더 짓는다. " + refs[n]["summary"], "r": [n]}
+    top = [{"title": "서울 전셋값 3주째 상승", "body": "구청이 집계한 전셋값이 올랐다.", "r": [n], "follow": {"p": 1, "now": "이틀째 오르며 상승 폭이 0.1%p 커졌다"}}]
+    v = {"sections": [{"tab": "ai", "lines": [line]}], "top3": top}
+    prev = ("12-14 저녁", ["서울 전셋값 오름"])
+    out = brief.clean(v, refs, "evening", prev, "코스피가 내렸다")[0]
+    assert out["sections"][0]["lines"][0]["s"] == "올해 안에 3만 가구를 더 짓는다." and "follow" in out["top3"][0]
+    assert "follow" not in brief.clean(v, refs, "evening", prev, "서울 전셋값이 이틀째 오르며 상승 폭이 0.1%p 커졌다")[0]["top3"][0]
+    (data / "briefs").mkdir(parents=True, exist_ok=True)
+    (data / "briefs" / "a.json").write_text(json.dumps({"kind": "morning", "day": "2026-01-01", "made_at": "2026-01-01T00:00:00", "sections": [{"lines": [{"t": "지난 줄"}]}], "top3": [{"body": "지난 본문"}]}), encoding="utf-8")
+    assert brief.said_before("evening", NOW, data) == "지난 줄 지난 본문"
+
+
 def test_find_in_recent_briefs(tmp_path):
     d = tmp_path / "briefs"
     d.mkdir()

@@ -197,7 +197,21 @@ def _same_event(a: str, b: str) -> bool:
     return len(w(a) & w(b)) >= 2
 
 
-def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]] = ("", [])) -> tuple[dict, int]:
+def said_before(kind: str, now: datetime, data: Path | None = None) -> str:
+    """지난 아침·저녁 판(이번 판 제외)에 이미 쓴 글."""
+    day = now.astimezone(KST).date().isoformat()
+    return " ".join(x for k, b in latest(data).items() if k != "weekly" and b.get("made_at", "") < iso(now) and (b.get("day"), k) != (day, kind)
+                    for x in [ln["t"] + ln.get("s", "") for s in b.get("sections") or [] for ln in s["lines"]]
+                    + [t.get("body", "") for t in b.get("top3") or []])
+
+
+def _repeats(line: str, said: str) -> bool:
+    """글자 두 개 묶음의 60% 이상이 지난 판에 있으면 되풀이(12-24~28 뒷소식 8건: 되풀이 0.60~0.79, 새 소식 0.30~0.56)."""
+    g = _bigrams(line)
+    return len(g & _bigrams(said)) >= 0.6 * len(g)
+
+
+def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]] = ("", []), said: str = "") -> tuple[dict, int]:
     """모델 답을 검사해 화면 꼴로. (결과, 버린 줄 수)."""
     titles = [r["title"] for r in refs.values()]
     descs = titles + [r.get("summary") or "" for r in refs.values()]
@@ -217,6 +231,8 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
                 dropped += 1
                 continue
             summ = str(ln.get("s") or "").strip()[:300]
+            if copied(summ, descs):      # 베낀 문장만 뺀다(통째로 비우면 판마다 3~11줄이 설명 없이 나갔다)
+                summ = " ".join(x for x in re.split(r"(?<=다\.)\s+", summ) if not copied(x, descs))
             if vague(summ) or copied(summ, descs):
                 summ = ""
             links = {}
@@ -248,7 +264,7 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
         f = it.get("follow")                       # 지난 판 사건의 뒷소식: 번호가 맞고 글이 검사를 넘을 때만
         if isinstance(f, dict) and isinstance(f.get("p"), int) and 1 <= f["p"] <= len(prev[1]):
             now_t = str(f.get("now") or "").strip()[:120]
-            if len(now_t) >= 8 and _same_event(prev[1][f["p"] - 1], title + " " + body) and not vague(now_t) and not banned(now_t) and not copied(now_t, titles):
+            if len(now_t) >= 8 and _same_event(prev[1][f["p"] - 1], title + " " + body) and not vague(now_t) and not banned(now_t) and not copied(now_t, titles) and not (said and _repeats(now_t, said)):
                 item["follow"] = {"when": prev[0], "was": prev[1][f["p"] - 1], "now": now_t}
         top.append(item)
     out["top3"] = top[:3]
@@ -521,7 +537,7 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
             if why:
                 notes.append(why)
     try:
-        out, dropped = clean(result, refs, kind, pv) if result else (titles_only(refs), 0)
+        out, dropped = clean(result, refs, kind, pv, said_before(kind, now, data)) if result else (titles_only(refs), 0)
     except (TypeError, AttributeError, ValueError, KeyError) as e:      # 답이 JSON 이지만 꼴이 틀림(칸이 숫자 등)
         notes.append(f"답 꼴이 틀림: {type(e).__name__}")
         result, made_by, out, dropped = None, "제목만", titles_only(refs), 0
