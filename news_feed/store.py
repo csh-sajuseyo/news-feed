@@ -17,16 +17,22 @@ def read_tail(path: Path, n: int) -> list[dict]:
     if not path.exists():
         return []
     rows: deque = deque(maxlen=n)
-    with path.open(encoding="utf-8") as fh:
-        for line in fh:
+    with path.open("rb") as fh:
+        for raw in fh:
+            try:
+                line = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue  # A later append may follow a partial UTF-8 character.
             if line.strip():
                 rows.append(line)
     out = []
     for line in rows:
         try:
-            out.append(json.loads(line))
+            row = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if isinstance(row, dict):
+            out.append(row)
     return out
 
 

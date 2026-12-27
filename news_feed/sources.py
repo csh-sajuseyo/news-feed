@@ -120,7 +120,11 @@ def _parse_date(value: str, naive_tz: timezone = timezone.utc) -> str | None:
         return None
 
 
-_TAG = re.compile(r"<[^>]+>")
+_TAG = re.compile(
+    r"<!--.*?-->|<\?.*?\?>|<!\[CDATA\[.*?\]\]>"
+    r"""|<[!/]?[A-Za-z][\w:.-]*(?:\s(?:(?:[^<>"']|"[^"]*"|'[^']*')*|[^<>]*))?/?>""",
+    re.DOTALL,
+)
 
 
 def clean_text(value: str | None, limit: int = 240) -> str:
@@ -165,8 +169,14 @@ def parse_feed(xml_text: str | bytes, source: str, reliability: float, group: st
         for node in root.findall("a:entry", NS)[:80]:
             link = node.find("a:link[@rel='alternate']", NS)
             if link is None:
+                link = next((el for el in node.iterfind("a:link", NS) if el.get("rel") is None), None)
+            if link is None:
                 link = node.find("a:link", NS)
-            rows.append(mk(node.findtext("a:title", namespaces=NS),
+            title = node.find("a:title", NS)
+            title_text = title.text if title is not None else None
+            if title is not None and title.get("type") == "xhtml":
+                title_text = "".join(title.itertext())
+            rows.append(mk(title_text,
                            link.attrib.get("href", "") if link is not None else "",
                            node.findtext("a:published", namespaces=NS) or node.findtext("a:updated", namespaces=NS),
                            node.findtext("a:summary", namespaces=NS), node.findtext("a:content", namespaces=NS)))
