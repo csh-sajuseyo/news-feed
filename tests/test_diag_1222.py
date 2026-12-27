@@ -235,7 +235,7 @@ def test_wrong_shaped_answer_falls_back_to_titles(tmp_path, monkeypatch, answer)
 
 def test_wrong_shaped_local_tab_does_not_lose_other_tabs(monkeypatch):
     good = json.dumps({"sections": [{"tab": "world", "lines": [{"t": "가", "r": [2]}]}]}, ensure_ascii=False)
-    monkeypatch.setattr(brief, "prompt", lambda kind, part, now, prev: part[0])
+    monkeypatch.setattr(brief, "prompt", lambda kind, part, *_: part[0])
     v, why = brief.local_by_tab("evening", ["[1] (econ) 가", "[2] (world) 나"], datetime.now(timezone.utc), [],
                                 lambda q: ('{"sections": 1}' if "(econ)" in q else good, ""))
     assert [s["tab"] for s in v["sections"]] == ["world"] and why

@@ -699,3 +699,19 @@ def test_call_ask_goes_to_subscription(monkeypatch, tmp_path):
     assert ans is None and info == {} and "다 실패" in why
     monkeypatch.setattr(brief.config, "SUBSCRIBE", tmp_path / "없음.py")
     assert brief.call_ask("q")[0] is None
+
+
+def test_signals_skip_topics_of_last_14_days(tmp_path):
+    now = datetime(2026, 12, 27, 0, 0, tzinfo=timezone.utc)
+    d = tmp_path / "tech_signals"
+    d.mkdir()
+    for day in ("2026-12-12", "2026-12-13", "2026-12-20", "2026-12-27"):
+        (d / f"{day}.json").write_text(json.dumps({"items": [{"title": day}]}), encoding="utf-8")
+    past = brief.past_signals(now, tmp_path)
+    assert past == ["2026-12-13", "2026-12-20"]
+    assert "2. 2026-12-20" in brief.prompt("morning", [], now, past=past)
+    assert "2026-12-20." not in brief.prompt("evening", [], now, past=past)
+    refs = {n: {"tab": "ai", "title": f"t{n}", "url": f"https://x/{n}", "source": "s", "summary": ""} for n in (1, 2, 3, 4, 5)}
+    sigs = [{"title": f"new signal number {n}", "gist": "", "ref": n, "same": 2 if n == 1 else 0} for n in refs]
+    out, _ = brief.clean({"signals": sigs}, refs, "morning")
+    assert [s["url"] for s in out["signals"]] == ["https://x/2", "https://x/3", "https://x/4"]

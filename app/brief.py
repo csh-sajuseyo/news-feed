@@ -44,15 +44,32 @@ def collect_input(kind: str, now: datetime, data: Path | None = None, events: Pa
     return refs, lines
 
 
-def prompt(kind: str, lines: list[str], now: datetime, prev: list[str] | None = None) -> str:
+def past_signals(now: datetime, data: Path | None = None, days: int = 14) -> list[str]:
+    """지난 days일(오늘 제외)에 낸 기술 신호 제목. 같은 주제를 다시 고르지 않게 지시문에 넣는다(12-27 눈 감사)."""
+    today = now.astimezone(KST).date()
+    out = []
+    for f in sorted(((data or config.DATA) / "tech_signals").glob("*.json")):
+        if (today - timedelta(days=days)).isoformat() <= f.stem < today.isoformat():
+            try:
+                out += [str(x["title"]) for x in json.loads(f.read_text(encoding="utf-8"))["items"]]
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    return out
+
+
+def prompt(kind: str, lines: list[str], now: datetime, prev: list[str] | None = None, past: list[str] | None = None) -> str:
     _, _, n_lines, name = SPEC[kind]
     when = now.astimezone(KST).strftime("%Y-%m-%d %H:%M")
     extra = ('"next_watch": ["다음 주에 볼 신호 2~3개, 한 줄씩"],' if kind == "weekly" else "")
-    sig = ('"signals": [{"title": "AI·기술 신호 한 줄(우리 말)", "gist": "왜 신호인가 한 줄", "ref": 번호}],'
+    sig = ('"signals": [{"title": "AI·기술 신호 한 줄(우리 말)", "gist": "왜 신호인가 한 줄", "ref": 번호'
+           + (', "same": 0' if past else "") + '}],'
            if kind == "morning" else "")
     # 12-16 성현님 「흐름이 맞다 어색한 번역」 — 예전 지시문의 틀말을 Haiku가 그대로 베꼈다. 틀말 대신 꼴 예만 준다.
     rule_sig = ("- signals: ai 탭에서 3개(새 능력 / 값이 크게 내림 / 규제·제도 변화). gist = 앞으로 무엇을 보면 되는지 한국 신문 문장 한 줄: 누가 무엇을 하면 무슨 뜻인지 쓴다. 꼴 예(내용은 쓰지 마라): 「다른 회사도 다음 달 비슷한 비서 AI를 내놓으면 경쟁이 본격화했다는 뜻이다」. 「흐름이 맞다」「~로 이어질지 주목」처럼 영어를 옮긴 틀말은 쓰지 마라.\n"
                 if kind == "morning" else "")
+    if past and kind == "morning":
+        rule_sig += ("- signals 는 3개 대신 중요한 순서로 6개를 적어라. 각 신호의 same 에는 아래 「지난 신호」 가운데 주제가 같은 것의 번호를 적고, 없으면 0 을 적어라. 같은 회사의 같은 조치·정책·흐름은 새 사실이 더해졌거나 표현이 달라도 같은 주제다. 회사만 같고 다른 일이면 0 이다.\n"
+                     "지난 신호:\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(past, 1)) + "\n")
     fol = ""
     if prev and kind != "weekly":
         fol = ("- 지난 판 핵심 소식(P번호) 중 오늘 목록에 그 뒤 소식이 있는 사건이면 그 top3 항목에 \"follow\": {\"p\": P번호, \"now\": \"그 뒤 달라진 점 한 문장(목록에 있는 사실만)\"}을 붙여라. 같은 분야일 뿐 같은 사건이 아니면 붙이지 마라. 없으면 생략.\n"
@@ -240,7 +257,7 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
     if kind == "morning":
         sigs = []
         for s in v.get("signals") or []:
-            if not isinstance(s, dict):
+            if not isinstance(s, dict) or str(s.get("same") or 0) != "0":   # 지난 14일과 같은 주제
                 continue
             rs = _refs(s.get("ref"), refs)
             title = str(s.get("title") or "").strip()[:160]
@@ -279,7 +296,7 @@ def call_local(text: str, timeout: float = 900) -> tuple[str | None, str]:
         return None, f"로컬 실패: {type(e).__name__}"
 
 
-def local_by_tab(kind: str, lines: list[str], now: datetime, prev: list[str], local) -> tuple[dict | None, str]:
+def local_by_tab(kind: str, lines: list[str], now: datetime, prev: list[str], local, past: list[str] | None = None) -> tuple[dict | None, str]:
     """로컬 모델은 탭 하나씩 부른다. 150줄을 한 번에 주면 칸을 빼먹고 설명을 베낀다(12-22 실측: 22줄 → 13줄, 경제 칸 없음, 빈 요약 7줄).
     그 탭 칸만 받고, 앞에서 이미 쓴 기사 번호가 든 줄·핵심 소식은 뺀다(같은 사건이 칸마다 겹침). 한 줄 요약은 경제 칸 것을 먼저.
     (합친 답 또는 None, 실패 까닭)"""
@@ -299,7 +316,7 @@ def local_by_tab(kind: str, lines: list[str], now: datetime, prev: list[str], lo
         part = [ln for ln in lines if f"] ({tab}) " in ln[:len(tab) + 12]]
         if not part:
             continue
-        ans, w = local(prompt(kind, part, now, prev) + f"\n\n이번에는 {tab} 탭 하나만 만들어라(다른 탭 금지). 글에 기사 번호를 쓰지 마라(번호는 r 칸에만).")
+        ans, w = local(prompt(kind, part, now, prev, past) + f"\n\n이번에는 {tab} 탭 하나만 만들어라(다른 탭 금지). 글에 기사 번호를 쓰지 마라(번호는 r 칸에만).")
         v = parse_json(ans or "")
         if not v or any(not isinstance(v.get(k) or [], list) for k in ("sections", "top3", "signals", "next_watch")):
             why = w or "로컬 답을 못 읽음"
@@ -491,13 +508,14 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
     result, made_by, cost, pv = None, "제목만", {}, ("", [])
     if refs:
         pv = prev_top(kind, now, data)
-        text = prompt(kind, lines, now, pv[1])
+        past = past_signals(now, data) if kind == "morning" else []
+        text = prompt(kind, lines, now, pv[1], past)
         ans, cost, why = ask(text)
         if ans and (v := parse_json(ans)):
             result, made_by = v, cost.get("writer") or "구독"
         else:
             notes.append(why or "답을 못 읽음")
-            v, why = local_by_tab(kind, lines, now, pv[1], local)
+            v, why = local_by_tab(kind, lines, now, pv[1], local, past)
             if v:
                 result, made_by = v, "로컬 " + config.LOCAL_MODEL
             if why:
