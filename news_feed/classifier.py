@@ -42,8 +42,12 @@ def rule_tag(title: str) -> str:
     low = title.lower()
     for tag in ("CRITICAL", "WATCH", "POSITIVE"):
         for w in RISK_WORDS[tag]:
-            # ascii words need word boundaries ("sec" must not match "second")
-            hit = re.search(rf"\b{re.escape(w)}\b", low) if w.isascii() else (w in low)
+            if w.isascii():
+                # Allow Hanja before the keyword and Hangul particles after it.
+                pattern = rf"(?:\b|(?<=[\u3400-\u9fff\uf900-\ufaff])){re.escape(w)}(?:\b|(?=[가-힣ㄱ-ㅣᄀ-ᇿ]))"
+                hit = re.search(pattern, low)
+            else:
+                hit = w in low
             if hit:
                 return tag
     return "NONE"

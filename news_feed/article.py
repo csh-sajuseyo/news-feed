@@ -68,6 +68,10 @@ BLOCK_TAGS = {"p", "div", "li", "td", "th", "tr", "section", "article", "main", 
               "blockquote", "dd", "dt", "table", "ul", "ol"}
 
 
+P_CLOSERS = BLOCK_TAGS | {"address", "aside", "details", "dl", "fieldset", "figcaption", "figure", "footer",
+                          "form", "header", "hgroup", "hr", "menu", "nav", "pre", "search"}
+
+
 def site_rule(host: str | None) -> re.Pattern | None:
     host = (host or "").lower()
     return next((v for k, v in SITE_RULES.items() if host == k or host.endswith("." + k)), None)
@@ -76,6 +80,7 @@ def site_rule(host: str | None) -> re.Pattern | None:
 class _Paragraphs(HTMLParser):
     def __init__(self, focus: re.Pattern | None = None) -> None:
         super().__init__(convert_charrefs=True)
+        self.tags: list[str] = []
         self.stack: list[bool] = []  # True = inside something we skip
         self.fstack: list[bool] = []  # True = inside the site's article container
         self.focus = focus
@@ -92,8 +97,12 @@ class _Paragraphs(HTMLParser):
         return any(self.stack)
 
     def handle_starttag(self, tag, attrs):
+        if tag in P_CLOSERS:
+            self.handle_endtag("p")
+        if tag == "li":
+            self.handle_endtag("li")
         a = dict(attrs)
-        if tag == "script" and (a.get("type") or "").lower() == "application/ld+json":
+        if tag == "script" and (a.get("type") or "").partition(";")[0].strip().lower() == "application/ld+json":
             self._ld = True
             self.ld.append("")
         if tag in VOID:
@@ -103,6 +112,7 @@ class _Paragraphs(HTMLParser):
                 self.blocks.append("")
             return
         cls = f"{a.get('class') or ''} {a.get('id') or ''} {a.get('role') or ''} {a.get('data-component') or ''}"
+        self.tags.append(tag)
         self.stack.append(tag in SKIP_TAGS or bool(SKIP_CLASS.search(cls)) or a.get("aria-hidden") == "true")
         self.fstack.append(bool(self.focus and self.focus.search(cls)))
         if tag in BLOCK_TAGS:
@@ -115,10 +125,26 @@ class _Paragraphs(HTMLParser):
             self.buf = []
 
     def handle_endtag(self, tag):
+        for i in range(len(self.tags) - 1, -1, -1):
+            opened = self.tags[i]
+            if opened == tag:
+                while len(self.tags) > i:
+                    self._close_top()
+                return
+            if tag == "li" and opened in {"ul", "ol", "menu"}:
+                return
+            if tag == "p" and opened in {"button", "template", "td", "th", "table", "object"}:
+                return
+
+    def close(self):
+        super().close()
+        while self.tags:
+            self._close_top()
+
+    def _close_top(self):
+        tag = self.tags.pop()
         if tag == "script":
             self._ld = False
-        if tag in VOID:
-            return
         if tag == "p" and self.in_p:
             self.in_p -= 1
             text = re.sub(r"\s+", " ", "".join(self.buf)).strip()
@@ -129,10 +155,8 @@ class _Paragraphs(HTMLParser):
             self.in_pre -= 1
         if tag in BLOCK_TAGS:
             self.blocks.append("")
-        if self.stack:
-            self.stack.pop()
-        if self.fstack:
-            self.fstack.pop()
+        self.stack.pop()
+        self.fstack.pop()
 
     def handle_data(self, data):
         if self._ld:
@@ -235,7 +259,7 @@ def decode_html(content: bytes, header_encoding: str | None, ctype: str) -> str:
     if header_encoding and "charset" in (ctype or "").lower():
         enc = header_encoding
     else:
-        m = re.search(rb"charset=[\"']?([A-Za-z0-9_-]+)", content[:4000])
+        m = re.search(rb"charset=[\"']?([A-Za-z0-9_-]+)", content[:4000], re.IGNORECASE)
         enc = m.group(1).decode("ascii", "ignore") if m else "utf-8"
     if enc.lower() in ("euc-kr", "ks_c_5601-1987", "ksc5601"):
         enc = "cp949"
@@ -251,7 +275,8 @@ UPBIT_DETAIL = "https://api-manager.upbit.com/api/v1/announcements/{}"
 
 def notice_text(body_html: str, limit: int = MAX_CHARS) -> str:
     """Plain text of an exchange notice (short lines are kept: notices are lists of facts)."""
-    t = re.sub(r"<(br|/p|/li|/div|/h\d|/tr)[^>]*>", "\n", body_html or "", flags=re.I)
+    t = re.sub(r"<(script|style)(?:\s[^>]*)?>.*?</\1\s*>", " ", body_html or "", flags=re.I | re.S)
+    t = re.sub(r"<(br|/p|/li|/div|/h\d|/tr)[^>]*>", "\n", t, flags=re.I)
     t = htmllib.unescape(re.sub(r"<[^>]+>", " ", t))
     lines = [re.sub(r"\s+", " ", x).strip() for x in t.split("\n")]
     lines = [x for x in lines if len(x) >= 2 and not BOILER.search(x)]
