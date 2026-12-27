@@ -172,6 +172,9 @@ def test_local_relabel_picks_only_what_it_sends(tmp_path):
     c._relabel_fails = {}
     c.relabel(now); c.relabel(now); c.relabel(now)
     assert c._relabel_fails == {}  # 모델이 바빠 시간 초과면 실패로 세지 않는다(두 번 세면 그 기사는 영영 다시 안 보냄)
+    Fake.classify = lambda self, items: ({}, 0.0, "HTTPError: HTTP Error 503: Service Unavailable")
+    c.relabel(now); c.relabel(now)
+    assert c._relabel_fails == {}  # 두뇌 문이 바쁨·공부 중이라 거절한 것도 같다
 
 
 def test_local_never_builds_a_briefer(tmp_path):
