@@ -104,7 +104,13 @@ def prompt(kind: str, lines: list[str], now: datetime, prev: list[str] | None = 
 """ + "\n".join(lines)
 
 
+# 「작전을 벌리면」처럼 벌이다를 벌리다로 쓴 것만 고친다(12-28 아침 판). 격차·입을 벌리다는 맞는 말이라 두고 본다.
+_BEOLI = re.compile(r"((?:작전|전쟁|전투|공습|시위|파업|사업|수사|논쟁|공방|협상|캠페인|행사)(?:을|를)? ?)벌([리려렸린릴])")
+_BEOI = dict(zip("리려렸린릴", "이여였인일"))
+
+
 def parse_json(text: str) -> dict | None:
+    text = _BEOLI.sub(lambda m: m[1] + "벌" + _BEOI[m[2]], text)
     s, e = text.find("{"), text.rfind("}")
     if s < 0 or e <= s:
         return None

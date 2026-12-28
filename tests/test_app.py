@@ -732,3 +732,9 @@ def test_signals_skip_topics_of_last_14_days(tmp_path):
     sigs = [{"title": f"new signal number {n}", "gist": "", "ref": n, "same": 2 if n == 1 else 0} for n in refs]
     out, _ = brief.clean({"signals": sigs}, refs, "morning")
     assert [s["url"] for s in out["signals"]] == ["https://x/2", "https://x/3", "https://x/4"]
+
+
+def test_beoli_fixed_only_for_events():
+    from app.brief import parse_json
+    got = parse_json('{"a": "군사작전을 벌리면 시위를 벌렸다", "b": "격차를 벌렸다"}')
+    assert got == {"a": "군사작전을 벌이면 시위를 벌였다", "b": "격차를 벌렸다"}
