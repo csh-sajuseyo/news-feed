@@ -182,6 +182,14 @@ def same_event(a: set[str], b: set[str]) -> bool:
     return len(a & b) >= 3 and len(a & b) / min(len(a), len(b)) >= SAME_EVENT
 
 
+def _other_zone(a: str, b: str) -> bool:
+    """둘 다 정비구역 이름이 있는데 겹치는 이름이 없으면 다른 소식. 입찰공고끼리는 목록을 덮으므로 그대로 묶는다."""
+    if "입찰" in a and "입찰" in b:
+        return False
+    x, y = (set(re.findall(r"[가-힣]+\d+(?:-\d+)?(?=구역|지구)", t)) for t in (a, b))
+    return bool(x and y and not x & y)
+
+
 def tab_items(tab: str, hours: float = 48, limit: int = 60, now: datetime | None = None,
               data: Path | None = None, events: Path | None = None) -> list[dict]:
     """그 탭의 최근 줄, 새 것 먼저. 같은 id·같은 제목은 한 번만.
@@ -202,7 +210,7 @@ def tab_items(tab: str, hours: float = 48, limit: int = 60, now: datetime | None
             continue
         seen.update(k)
         g = _grams(k[1])
-        hit = next((x for x in groups if same_event(g, x[0])), None)
+        hit = next((x for x in groups if same_event(g, x[0]) and not _other_zone(k[1], x[1]["title"])), None)
         if hit is None:
             groups.append((g, {**r, "others": []}, {r["source"]}))
         elif r["source"] not in hit[2]:                  # 같은 언론의 비슷한 기사는 버림(한 언론이 덮지 않게)

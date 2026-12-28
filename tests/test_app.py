@@ -615,6 +615,19 @@ def test_relative_time_is_vague():
     from app import brief
     assert brief.vague("방금 전(0시간 전) 달러가 올랐다") and brief.vague("3시간 전 밀렸다") and not brief.vague("15일 밤 달러가 올랐다")
 
+def test_other_zone_not_merged(tmp_path):
+    """12-28 실제 기록: 같은 언론의 다른 구역 기사가 하나로 합쳐져 사라졌다."""
+    t = (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
+    titles = ["신길음1구역, 추정비례율 99.88%로 추산", "미아4-1구역, 재건축 추정비례율 103.8%로 추산",
+              "불광5구역, 재개발 사업시행변경인가 받았다", "성수4지구, 재개발 사업시행인가 임박",
+              "신림7구역 재개발조합 소방설계 업체 선정 입찰공고", "덕소3구역 재개발조합 소방설계 업체 선정 입찰공고",
+              "한남2구역 재개발 관리처분인가 받았다", "한남2구역, 재개발 관리처분인가 받아"]
+    rows = [{"id": str(i), "tab": "estate", "source": "한국주택경제", "title": x, "url": f"https://{i}", "published_at": t} for i, x in enumerate(titles)]
+    (tmp_path / "items.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    shown = {r["id"] for r in gather.tab_items("estate", now=NOW, data=tmp_path, events=tmp_path / "none.jsonl")}
+    assert shown == {"0", "1", "2", "3", "4", "6"}                            # 입찰공고끼리·같은 구역은 그대로 묶음
+
+
 def test_screen_text_clean(tmp_path):
     """12-15 사용자 눈 점검에서 본 나쁜 예: 제목의 &quot; 날것, AI 칸에 AI와 무관한 IT지 기사, 「3가지」 고정 글."""
     t = (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
