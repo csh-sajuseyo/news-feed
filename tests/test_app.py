@@ -161,6 +161,19 @@ def test_due_slots(tmp_path):
     assert brief.due(at(2026, 12, 15, 18, 40), tmp_path) == []                  # 이미 있으면 안 만듦
 
 
+def test_early_made_brief_is_remade(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 30, 6, 0, tzinfo=brief.KST)
+    (tmp_path / "briefs").mkdir()
+    f = tmp_path / "briefs" / "2026-12-30-morning.json"
+    f.write_text(json.dumps({"made_by": "GPT", "made_at": "2026-12-29T18:13:13+00:00"}), encoding="utf-8")   # 03:13 에 손으로 만든 판
+    assert brief.due(now, tmp_path) == ["morning"]
+    monkeypatch.setattr(brief, "collect_input", lambda *a, **k: ({}, []))
+    old = f.read_text(encoding="utf-8")
+    assert brief.make("morning", now, data=tmp_path)["made_by"] == "제목만" and f.read_text(encoding="utf-8") == old   # 실패해도 요약 판은 남음
+    f.write_text(json.dumps({"made_by": "GPT", "made_at": "2026-12-29T21:00:02+00:00"}), encoding="utf-8")
+    assert brief.due(now, tmp_path) == []
+
+
 def test_redo_due_title_only(tmp_path):
     kst = brief.KST
     now = datetime(2026, 12, 15, 8, 0, tzinfo=kst)
