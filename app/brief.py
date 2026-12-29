@@ -107,10 +107,13 @@ def prompt(kind: str, lines: list[str], now: datetime, prev: list[str] | None = 
 # 「작전을 벌리면」처럼 벌이다를 벌리다로 쓴 것만 고친다(12-28 아침 판). 격차·입을 벌리다는 맞는 말이라 두고 본다.
 _BEOLI = re.compile(r"((?:작전|전쟁|전투|공습|시위|파업|사업|수사|논쟁|공방|협상|캠페인|행사)(?:을|를)? ?)벌([리려렸린릴])")
 _BEOI = dict(zip("리려렸린릴", "이여였인일"))
+# 「사용법을 가르리는」은 가르치다의 오타(12-29 저녁 판). 「승부를 가르리라」는 맞는 말이라 뒤 글자를 좁힌다.
+_GAREURI = re.compile(r"가르리(?=[는고며])")
 
 
 def parse_json(text: str) -> dict | None:
     text = _BEOLI.sub(lambda m: m[1] + "벌" + _BEOI[m[2]], text)
+    text = _GAREURI.sub("가르치", text)
     s, e = text.find("{"), text.rfind("}")
     if s < 0 or e <= s:
         return None

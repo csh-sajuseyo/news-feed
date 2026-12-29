@@ -751,3 +751,9 @@ def test_beoli_fixed_only_for_events():
     from app.brief import parse_json
     got = parse_json('{"a": "군사작전을 벌리면 시위를 벌렸다", "b": "격차를 벌렸다"}')
     assert got == {"a": "군사작전을 벌이면 시위를 벌였다", "b": "격차를 벌렸다"}
+
+
+def test_gareuri_typo_fixed():
+    from app.brief import parse_json
+    got = parse_json('{"a": "사용법을 가르리는 구상", "b": "승부를 가르리라"}')
+    assert got == {"a": "사용법을 가르치는 구상", "b": "승부를 가르리라"}
