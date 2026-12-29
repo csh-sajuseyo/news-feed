@@ -565,6 +565,12 @@ def make(kind: str, now: datetime | None = None, data: Path | None = None, event
          "usd": cost.get("usd"), "items_in": len(refs), "dropped": dropped, "awkward": awkward_count(out),
          "notes": notes, **out}
     d = data / sub
+    if made_by == "제목만":
+        try:    # 요약이 든 판(이른 손 실행분)을 다시 만들다 실패하면 그대로 둔다
+            if json.loads((d / f"{day}-{kind}.json").read_text(encoding="utf-8")).get("made_by") != "제목만":
+                return b
+        except (OSError, ValueError):
+            pass
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / f"{day}-{kind}.tmp"
     tmp.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -627,8 +633,13 @@ def find(q: str, days: int = 8, limit: int = 30, data: Path | None = None) -> li
     return out[:limit]
 
 
-def has(day: str, kind: str, data: Path | None = None) -> bool:
-    return ((data or config.DATA) / "briefs" / f"{day}-{kind}.json").exists()
+def has(day: str, kind: str, since: datetime, data: Path | None = None) -> bool:
+    """since 뒤에 만든 판이 있나. 그보다 먼저 손으로 만든 판은 밤사이 소식이 빠져 있어 없는 것으로 친다."""
+    f = (data or config.DATA) / "briefs" / f"{day}-{kind}.json"
+    try:
+        return datetime.fromisoformat(json.loads(f.read_text(encoding="utf-8"))["made_at"]) >= since
+    except (OSError, ValueError, KeyError, TypeError):
+        return f.exists()
 
 
 def due(now: datetime, data: Path | None = None) -> list[str]:
@@ -640,7 +651,7 @@ def due(now: datetime, data: Path | None = None) -> list[str]:
             continue
         at = k.replace(hour=h, minute=m, second=0, microsecond=0)
         if at - timedelta(minutes=config.LEAD_MIN) <= k <= at + timedelta(hours=config.LATE_OK_H) \
-                and not has(k.date().isoformat(), kind, data):
+                and not has(k.date().isoformat(), kind, at - timedelta(minutes=config.LEAD_MIN), data):
             out.append(kind)
     return out
 
