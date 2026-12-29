@@ -123,3 +123,10 @@ def test_drop_stale_lines_removes_relative_time():
     b = {"id": "x", "situation": [{"text": "방금 전(0시간 전) 달러"}, {"text": "이란이 메시지를 냈다"}]}
     assert drop_stale_lines(b)["situation"] == [{"text": "이란이 메시지를 냈다"}]
     assert drop_stale_lines(None) is None
+
+
+def test_build_feed_drops_stale_brief_lines(tmp_path):
+    from news_feed.feed import build_feed
+    brief = {"created_at": "2026-12-29T00:00:00+00:00", "situation": [{"text": "3시간 전 달러"}, {"text": "이란이 메시지를 냈다"}]}
+    (tmp_path / "briefs.jsonl").write_text(json.dumps(brief, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert build_feed(tmp_path, {}, [], {})["brief"]["situation"] == [{"text": "이란이 메시지를 냈다"}]
