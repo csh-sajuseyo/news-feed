@@ -82,7 +82,7 @@ def load_config(env_path: Path = ROOT / ".env") -> dict:
         "ai": env.get("NEWS_FEED_AI", "off").strip().lower() in ("on", "1", "true", "yes"),
         "cap": float(env.get("NEWS_FEED_DAILY_USD_CAP", "2.00")),
         "interval": int(env.get("NEWS_FEED_INTERVAL_SEC", "300")),
-        "brief_times": [t.strip() for t in env.get("NEWS_FEED_BRIEF_TIMES", "02:20,08:20,14:20,20:20").split(",") if t.strip()],
+        "brief_times": [t.strip() for t in env.get("NEWS_FEED_BRIEF_TIMES", "23:00,08:20,14:20,20:20").split(",") if t.strip()],
         "contact": env.get("NEWS_FEED_CONTACT", "").strip(),  # optional, for BLS' user-agent policy
         "summary_cap": float(env.get("NEWS_FEED_SUMMARY_USD_CAP", "0.30")),
         # AI+ : body summaries, briefings and the weekly digest. off = classification only.
