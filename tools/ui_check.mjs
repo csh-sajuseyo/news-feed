@@ -61,7 +61,7 @@ const CHECK_STATE = (offline) => {
 // 「끝났다는 기준」: 첫 화면에 핵심 소식 세 개(마지막 항목의 출처 줄까지)
 const MUST = ['.items > li:nth-child(3) .item-title'];
 
-const browser = await chromium.launch({ headless: true, channel: 'msedge' });
+const browser = await chromium.launch({ headless: true, channel: 'chrome' });
 const report = [];
 const settle = (p) => p.waitForLoadState('networkidle').then(() => p.evaluate(() => document.fonts.ready)).then(() => p.waitForTimeout(300));
 try {
