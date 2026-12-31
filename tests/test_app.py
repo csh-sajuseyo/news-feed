@@ -171,7 +171,9 @@ def test_early_made_brief_is_remade(tmp_path, monkeypatch):
     old = f.read_text(encoding="utf-8")
     assert brief.make("morning", now, data=tmp_path)["made_by"] == "제목만" and f.read_text(encoding="utf-8") == old   # 실패해도 요약 판은 남음
     f.write_text(json.dumps({"made_by": "GPT", "made_at": "2026-12-29T21:00:02+00:00"}), encoding="utf-8")
-    assert brief.due(now, tmp_path) == []
+    assert brief.due(now + timedelta(minutes=1), tmp_path) == []
+    f.write_text(json.dumps({"made_by": "GPT", "made_at": "2026-12-30T00:00:00+00:00"}), encoding="utf-8")   # 새벽에 09:00 시각을 지어내 만든 판
+    assert brief.due(now, tmp_path) == ["morning"]
 
 
 def test_redo_due_title_only(tmp_path):

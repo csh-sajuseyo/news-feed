@@ -633,11 +633,11 @@ def find(q: str, days: int = 8, limit: int = 30, data: Path | None = None) -> li
     return out[:limit]
 
 
-def has(day: str, kind: str, since: datetime, data: Path | None = None) -> bool:
-    """since 뒤에 만든 판이 있나. 그보다 먼저 손으로 만든 판은 밤사이 소식이 빠져 있어 없는 것으로 친다."""
+def has(day: str, kind: str, since: datetime, until: datetime, data: Path | None = None) -> bool:
+    """since 뒤에 만든 판이 있나. 그보다 먼저 손으로 만든 판은 밤사이 소식이 빠져 있어 없는 것으로 친다. made_at 이 until(지금)보다 뒤인 판(시각을 지어내 만든 것)도 마찬가지."""
     f = (data or config.DATA) / "briefs" / f"{day}-{kind}.json"
     try:
-        return datetime.fromisoformat(json.loads(f.read_text(encoding="utf-8"))["made_at"]) >= since
+        return since <= datetime.fromisoformat(json.loads(f.read_text(encoding="utf-8"))["made_at"]) <= until
     except (OSError, ValueError, KeyError, TypeError):
         return f.exists()
 
@@ -651,7 +651,7 @@ def due(now: datetime, data: Path | None = None) -> list[str]:
             continue
         at = k.replace(hour=h, minute=m, second=0, microsecond=0)
         if at - timedelta(minutes=config.LEAD_MIN) <= k <= at + timedelta(hours=config.LATE_OK_H) \
-                and not has(k.date().isoformat(), kind, at - timedelta(minutes=config.LEAD_MIN), data):
+                and not has(k.date().isoformat(), kind, at - timedelta(minutes=config.LEAD_MIN), now, data):
             out.append(kind)
     return out
 
