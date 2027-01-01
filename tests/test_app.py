@@ -772,3 +772,24 @@ def test_gareuri_typo_fixed():
     from app.brief import parse_json
     got = parse_json('{"a": "사용법을 가르리는 구상", "b": "승부를 가르리라"}')
     assert got == {"a": "사용법을 가르치는 구상", "b": "승부를 가르리라"}
+
+
+def test_one_line_goes_with_dropped_lead(env):
+    data, ev, _ = env
+    refs, _ = brief.collect_input("morning", NOW, data, ev)
+    n = next(iter(refs))
+    good = {"title": "구글 요금제 확대", "body": "구글이 12일 무료 요금제를 늘렸다.", "r": [n]}
+    bad = {"title": "근거 없는 소식", "body": "근거 번호가 없다.", "r": []}
+    line = "오픈AI가 11일 새 모델을 냈다."
+    out, _ = brief.clean({"one_line": line, "top3": [bad, good]}, refs, "evening")
+    assert out["one_line"] == "" and out["lead_dropped"]
+    out, _ = brief.clean({"one_line": line, "top3": [good, bad]}, refs, "evening")
+    assert out["one_line"] == line and "lead_dropped" not in out
+
+
+def test_local_one_line_follows_first_top(env):
+    lines = ["[1] (ai) 가 — 나", "[2] (econ) 다 — 라"]
+    ans = {tab: json.dumps({"one_line": f"{tab} 한 줄", "sections": [{"tab": tab, "lines": [{"t": "줄", "r": [n]}]}], "top3": [{"title": tab, "r": [n]}]}, ensure_ascii=False)
+           for n, tab in ((1, "ai"), (2, "econ"))}
+    out, _ = brief.local_by_tab("evening", lines, NOW, [], lambda text: (ans["ai" if "이번에는 ai 탭" in text else "econ"], ""))
+    assert out["top3"][0]["title"] == "ai" and out["one_line"] == "ai 한 줄"
