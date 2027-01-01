@@ -257,8 +257,8 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
     out = {"one_line": str(v.get("one_line") or "").strip()[:200], "sections": sections}
     if copied(out["one_line"], titles) or vague(out["one_line"]):
         out["one_line"] = ""
-    top = []
-    for it in v.get("top3") or []:      # 세 가지 핵심 소식: 제목 + 본문(영향받는 사람까지) + 출처
+    top, lead, raw = [], False, v.get("top3") or []
+    for it in raw:      # 세 가지 핵심 소식: 제목 + 본문(영향받는 사람까지) + 출처
         if not isinstance(it, dict):
             dropped += 1
             continue
@@ -275,8 +275,11 @@ def clean(v: dict, refs: dict[int, dict], kind: str, prev: tuple[str, list[str]]
             now_t = str(f.get("now") or "").strip()[:120]
             if len(now_t) >= 8 and _same_event(prev[1][f["p"] - 1], title + " " + body) and not vague(now_t) and not banned(now_t) and not copied(now_t, titles) and not (said and _repeats(now_t, said)):
                 item["follow"] = {"when": prev[0], "was": prev[1][f["p"] - 1], "now": now_t}
+        lead = lead or it is raw[0]
         top.append(item)
     out["top3"] = top[:3]
+    if raw and not lead:      # 맨 위 한 줄은 1번 사건 이야기다. 1번이 빠지면 같이 뺀다(몇 번인지는 lead_dropped 로 센다)
+        out["one_line"], out["lead_dropped"] = "", True
     if kind == "weekly":
         out["next_watch"] = [str(x).strip()[:200] for x in (v.get("next_watch") or []) if str(x).strip()][:3]
     if kind == "morning":
@@ -349,10 +352,11 @@ def local_by_tab(kind: str, lines: list[str], now: datetime, prev: list[str], lo
         for s in v.get("sections") or []:
             if isinstance(s, dict) and s.get("tab") == tab and (ls := fresh(s.get("lines"), "r", used)):
                 out["sections"].append({**s, "lines": ls})
-        out["top3"] += fresh(v.get("top3"), "r", top_used)[:1]
+        first = fresh(v.get("top3"), "r", top_used)[:1]
+        if first and not out["top3"]:      # 맨 위 한 줄은 핵심 1번을 낸 탭 것
+            out["one_line"] = v.get("one_line") or ""
+        out["top3"] += first
         out["signals"] += (v.get("signals") or []) if tab == "ai" else []
-        if v.get("one_line") and (tab == "econ" or not out["one_line"]):
-            out["one_line"] = v["one_line"]
         if kind == "weekly":
             out["next_watch"] = out.get("next_watch", []) + (v.get("next_watch") or [])[:1]
     return (out if out["sections"] else None), why
